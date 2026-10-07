@@ -130,6 +130,7 @@ public sealed class AwsPanel : Panel
         _s3.Columns.Add("配信時刻", 64); _s3.Columns.Add("件数", 44); _s3.Columns.Add("バイト", 66); _s3.Columns.Add("キー", 600);
         s3Box.Controls.Add(_s3); rsplit.Panel2.Controls.Add(s3Box);
         rulePage.Controls.Add(rsplit); rulePage.Controls.Add(_sqlStatus); rulePage.Controls.Add(_sql); rulePage.Controls.Add(rtop);
+        rulePage.Layout += (_, _) => { if (rsplit.Width > 400) rsplit.SplitterDistance = (int)(rsplit.Width * 0.42); };
         _inner.TabPages.Add(rulePage);
 
         // 学習・推論

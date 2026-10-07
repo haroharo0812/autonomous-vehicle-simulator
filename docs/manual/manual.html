@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ラジコンカー × ドローン 自動制御シミュレーター 機能説明書</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 18mm 15mm; }
+  :root { --ink:#1d2733; --sub:#55626f; --line:#d5dbe2; --accent:#1f6fc5; --rover:#16924a; --aws:#e98600; --bg:#f4f7fa; }
+  * { box-sizing: border-box; }
+  body { font-family: "Yu Gothic UI", "Yu Gothic", "Meiryo", sans-serif; color: var(--ink); font-size: 9.6pt; line-height: 1.6; margin: 0; }
+  h1 { font-size: 20pt; margin: 0 0 4mm; color: var(--accent); border-bottom: 2.5px solid var(--accent); padding-bottom: 2mm; }
+  h2 { break-after: avoid; page-break-after: avoid; font-size: 13.5pt; margin: 6mm 0 2.5mm; padding-left: 3mm; border-left: 5px solid var(--accent); }
+  h3 { break-after: avoid; page-break-after: avoid; font-size: 11pt; margin: 4mm 0 1.5mm; color: #23476e; }
+  p { margin: 1.5mm 0; }
+  .chapter { page-break-before: always; }
+  .avoid { page-break-inside: avoid; }
+  figure { margin: 3mm 0 4mm; page-break-inside: avoid; text-align: center; }
+  figure img { width: 84%; border: 1px solid var(--line); border-radius: 2px; }
+  figcaption { font-size: 8.8pt; color: var(--sub); margin-top: 1.2mm; }
+  table { width: 100%; border-collapse: collapse; margin: 2mm 0 3mm; font-size: 9pt; page-break-inside: auto; }
+  tr { page-break-inside: avoid; }
+  th, td { border: 1px solid var(--line); padding: 1.3mm 2mm; vertical-align: top; text-align: left; }
+  th { background: #e9eff6; font-weight: 600; white-space: nowrap; }
+  td.c { text-align: center; white-space: nowrap; }
+  ul, ol { margin: 1mm 0 2mm; padding-left: 6mm; }
+  li { margin: 0.6mm 0; }
+  .note { background: var(--bg); border: 1px solid var(--line); border-radius: 3px; padding: 2.5mm 3.5mm; margin: 3mm 0; font-size: 9.3pt; }
+  .warn { background: #fff6e8; border-color: #f0cf9a; }
+  .tag { display: inline-block; font-size: 8pt; padding: 0 2mm; border-radius: 2mm; color: #fff; margin-right: 1mm; }
+  .t-d { background: var(--accent); } .t-r { background: var(--rover); } .t-a { background: var(--aws); }
+  code, .mono { font-family: "Consolas", "BIZ UDGothic", monospace; font-size: 8.8pt; background: #eef2f6; padding: 0 1mm; border-radius: 1mm; }
+  pre { font-family: Consolas, monospace; font-size: 8.4pt; background: #f2f5f8; border: 1px solid var(--line); padding: 2mm 3mm; white-space: pre-wrap; margin: 2mm 0; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; }
+  /* 表紙 */
+  .cover { height: 255mm; display: flex; flex-direction: column; justify-content: center; }
+  .cover .kicker { color: var(--sub); font-size: 11pt; letter-spacing: .1em; }
+  .cover h1 { font-size: 27pt; border: none; color: var(--ink); margin: 3mm 0 2mm; line-height: 1.3; }
+  .cover .subtitle { font-size: 15pt; color: var(--accent); font-weight: 600; }
+  .cover img { width: 100%; margin: 9mm 0 7mm; border: 1px solid var(--line); }
+  .cover .meta { font-size: 9.5pt; color: var(--sub); line-height: 1.9; }
+  .toc { columns: 2; column-gap: 8mm; font-size: 10pt; }
+  .toc div { break-inside: avoid; margin: 0.6mm 0; }
+  .toc .h { font-weight: 600; margin-top: 2mm; }
+  .src { font-size: 8.4pt; word-break: break-all; }
+  .src td:first-child { white-space: nowrap; }
+</style>
+</head>
+<body>
+
+<!-- ============ 表紙 ============ -->
+<section class="cover">
+  <div class="kicker">機能説明書 / Version 1.1</div>
+  <h1>ラジコンカー × ドローン<br>自動制御シミュレーター</h1>
+  <div class="subtitle">自律飛行・自律走行・協調制御・センサー × AWS 機械学習を画面で動かして学ぶ</div>
+  <img src="../screenshots/13_AWS_構成図_異常検知.png" alt="">
+  <div class="meta">
+    対象プログラム: <span class="mono">AutoSim.exe</span>(C# / .NET 10 / Windows Forms)<br>
+    作成日: 2026年10月7日<br>
+    内容: 画面構成・シナリオ・各機能の使い方・技術仕様・検証結果・出典
+  </div>
+</section>
+
+<!-- ============ 目次 ============ -->
+<section class="chapter">
+  <h1>目次</h1>
+  <div class="toc">
+    <div class="h">1. はじめに</div>
+    <div>1.1 目的と対象読者</div><div>1.2 できること(機能一覧)</div><div>1.3 動作環境と起動方法</div>
+    <div class="h">2. 画面構成と基本操作</div>
+    <div>2.1 メイン画面の構成</div><div>2.2 ツールバー</div><div>2.3 地図の見方と操作</div><div>2.4 イベントログとステータスバー</div>
+    <div class="h">3. シナリオ</div>
+    <div>3.1 シナリオ一覧</div><div>3.2 シナリオの進め方</div>
+    <div class="h">4. 各タブの機能</div>
+    <div>4.1 操作タブ</div><div>4.2 計器タブ</div><div>4.3 グラフタブ</div><div>4.4 制御ブロック図タブ</div>
+    <div>4.5 MAVLink タブ</div><div>4.6 解説タブ</div>
+    <div class="h">5. ドローンの自動制御</div>
+    <div>5.1 カスケード制御とミキサー</div><div>5.2 状態推定</div><div>5.3 フライトモードとミッション</div><div>5.4 フェイルセーフ</div>
+    <div class="h">6. ラジコンカーの自律走行</div>
+    <div>6.1 車両モデル</div><div>6.2 経路計画と Pure Pursuit</div><div>6.3 LiDAR と障害物回避</div>
+    <div class="h">7. ドローン × ローバーの協調</div>
+    <div class="h">8. センサー × AWS 機械学習連携</div>
+    <div>8.1 全体の流れ</div><div>8.2 AWS 連携タブの操作</div><div>8.3 構成図</div><div>8.4 センサー</div>
+    <div>8.5 MQTT ログ</div><div>8.6 ルール・S3</div><div>8.7 学習・推論</div><div>8.8 デバイスシャドウ</div>
+    <div>8.9 誤報と見逃し</div>
+    <div class="h">9. 故障注入とパラメーター一覧</div>
+    <div class="h">10. 技術仕様</div>
+    <div class="h">11. 検証結果</div>
+    <div class="h">12. 実機との違い・未確認事項</div>
+    <div class="h">13. 出典</div>
+  </div>
+</section>
+
+<!-- ============ 1 はじめに ============ -->
+<section class="chapter">
+  <h1>1. はじめに</h1>
+  <h2>1.1 目的と対象読者</h2>
+  <p>本プログラムは、ドローン(クアッドコプター)とラジコンカー(1/10 スケールのローバー)の<strong>自動制御の仕組みを、画面上で動かしながら理解する</strong>ための学習用シミュレーターです。実機のフライトコントローラー(PX4 / ArduPilot)と同じ考え方で制御・推定・誘導・フェイルセーフを組み、さらに機体のセンサーデータを AWS の機械学習へつなぐ予知保全の流れも再現しています。</p>
+  <p>想定する読者は、ドローン・ロボット・IoT の仕組みを「イメージで掴みたい」方です。数式やプログラムを読まなくても、画面の数値とグラフで因果関係が追えるようにしています。</p>
+
+  <h2>1.2 できること(機能一覧)</h2>
+  <table>
+    <tr><th style="width:24%">分野</th><th>内容</th></tr>
+    <tr><td><span class="tag t-d">ドローン</span>自動制御</td><td>位置 → 速度 → 姿勢 → 角速度 → ミキサーの 4 段カスケード制御(PX4 と同じ構成)、Quad X のモーター配置、カルマンフィルタによる位置推定、ミッション飛行(TAKEOFF / WAYPOINT / RTL / LAND / DO_JUMP)</td></tr>
+    <tr><td><span class="tag t-d">ドローン</span>フェイルセーフ</td><td>電池 20/10/5%、RC 信号喪失 0.5 秒(PX4 既定値)、ジオフェンス、GPS 喪失による推定破綻、モーター故障の墜落検知</td></tr>
+    <tr><td><span class="tag t-r">ローバー</span>自律走行</td><td>自転車モデル(アッカーマン操舵)、A* 経路計画、Pure Pursuit 経路追従、速度 PID、2D LiDAR による未知障害物の発見と再計画、RTK 測位</td></tr>
+    <tr><td>協調</td><td>ドローンの上空カメラで見つけた障害物をローバーの地図へ共有し、LiDAR の届かない距離から迂回</td></tr>
+    <tr><td>通信</td><td>MAVLink 2 のフレームを実際に組み立て、バイト単位で解説(12 種類のメッセージ)</td></tr>
+    <tr><td><span class="tag t-a">AWS</span>センサー × 機械学習</td><td>ESC テレメトリ・振動・温度の状態監視、AWS IoT Core → ルールエンジン → Firehose → S3 → SageMaker(Random Cut Forest)→ Lambda → 指令トピックの予知保全、Greengrass によるエッジ推論、Device Shadow、料金の概算</td></tr>
+    <tr><td>学習支援</td><td>6 つのシナリオ、故障注入、制御ゲインの変更、解説 27 項目(出典付き)、グラフ・制御ブロック図・構成図による可視化</td></tr>
+  </table>
+
+  <h2>1.3 動作環境と起動方法</h2>
+  <table>
+    <tr><th style="width:24%">項目</th><th>内容</th></tr>
+    <tr><td>OS</td><td>Windows 11(.NET 10 デスクトップランタイムが必要)</td></tr>
+    <tr><td>外部サービス</td><td>不要。AWS・インターネットへは接続しません(AWS 連携はシミュレーション)</td></tr>
+    <tr><td>起動</td><td>デスクトップのショートカット「ラジコンカー×ドローン 自動制御シミュレーター」、またはフォルダー内の <span class="mono">起動.cmd</span></td></tr>
+    <tr><td>起動オプション</td><td><span class="mono">--scenario &lt;ID&gt;</span> 指定シナリオで起動(drone-mission / rover-avoid / coop-scout / failsafe / free / aws-ml)<br><span class="mono">--shots &lt;フォルダー&gt;</span> 主要 17 画面を自動撮影して終了</td></tr>
+    <tr><td>負荷</td><td>描画は単純な図形のみ。物理計算は 400Hz 固定刻みで、1 フレームあたり数ミリ秒</td></tr>
+  </table>
+</section>
+
+<!-- ============ 2 画面構成 ============ -->
+<section class="chapter">
+  <h1>2. 画面構成と基本操作</h1>
+  <div class="avoid"><h2>2.1 メイン画面の構成</h2>
+  <figure>
+    <img src="../screenshots/01_ドローン_ミッション飛行_操作.png" alt="">
+    <figcaption>図 2-1 メイン画面(シナリオ①・操作タブ表示)</figcaption>
+  </figure></div>
+  <table>
+    <tr><th style="width:22%">領域</th><th>内容</th></tr>
+    <tr><td>① ツールバー(上)</td><td>シナリオ選択・開始・一時停止・リセット・速度・追従・表示切替</td></tr>
+    <tr><td>② 地図(左)</td><td>演習場(200m 四方)の俯瞰図。北が上。機体・経路・障害物・センサーの範囲を表示</td></tr>
+    <tr><td>③ タブ(右)</td><td>操作 / 計器 / グラフ / 制御ブロック図 / MAVLink / AWS連携 / 解説</td></tr>
+    <tr><td>④ イベントログ(左下)</td><td>モード変更・フェイルセーフ・経路計画・AWS の処理などを時刻・機体・重要度つきで表示</td></tr>
+    <tr><td>⑤ ステータスバー(下)</td><td>シミュレーション時刻・速度・両機の状態・風・描画性能</td></tr>
+  </table>
+
+  <h2>2.2 ツールバー</h2>
+  <table>
+    <tr><th style="width:22%">項目</th><th>動作</th></tr>
+    <tr><td>シナリオ</td><td>6 種類から選択すると、機体・障害物・ミッションが初期状態に読み込まれる</td></tr>
+    <tr><td>▶ 開始</td><td>シナリオの自動操作(アーム・ミッション開始など)を始める。GPS が収束するまで 1.5 秒待ってから実行</td></tr>
+    <tr><td>⏸ 一時停止 / ⟲ リセット</td><td>時間を止める / 同じシナリオを最初から読み込み直す(パラメーターも既定値に戻る)</td></tr>
+    <tr><td>速度</td><td>×0.25 〜 ×8。物理計算の刻み(2.5ms)は変えずに進める量だけを変える</td></tr>
+    <tr><td>追従 / 全体表示</td><td>地図の中心をドローンまたはローバーに追従させる / 演習場全体を表示</td></tr>
+    <tr><td>表示</td><td>軌跡・LiDAR の光線・推定位置と 2σ 円・カメラ撮影範囲・未知の障害物・10m グリッドの表示切替</td></tr>
+  </table>
+
+  <h2>2.3 地図の見方と操作</h2>
+  <div class="two">
+    <table>
+      <tr><th>表示</th><th>意味</th></tr>
+      <tr><td>青い機体</td><td>ドローン。プロペラの濃さ = モーター出力、青 = CCW・橙 = CW</td></tr>
+      <tr><td>緑の車</td><td>ローバー。前輪の向き = 実際の舵角</td></tr>
+      <tr><td>青い番号の丸</td><td>ドローンのウェイポイント(橙 = 実行中)</td></tr>
+      <tr><td>緑の四角・緑線</td><td>ローバーの WP と A* の経路</td></tr>
+      <tr><td>黄色の点</td><td>Pure Pursuit の注視点</td></tr>
+      <tr><td>点線の円</td><td>推定位置と不確かさ(約 2σ)</td></tr>
+    </table>
+    <table>
+      <tr><th>表示</th><th>意味</th></tr>
+      <tr><td>灰の箱・円</td><td>建物・鉄塔(高さ付き)</td></tr>
+      <tr><td>破線の障害物</td><td>ローバーがまだ知らない障害物</td></tr>
+      <tr><td>橙 / 紫のセル</td><td>LiDAR / ドローンから得た障害物の地図</td></tr>
+      <tr><td>水色の円</td><td>ドローン下向きカメラの撮影範囲</td></tr>
+      <tr><td>赤い破線の円</td><td>ジオフェンス</td></tr>
+      <tr><td>右上の円</td><td>風向・風速(矢印は風が流れる向き)</td></tr>
+    </table>
+  </div>
+  <p><strong>マウス操作</strong>: ホイール = 拡大縮小 / 右ドラッグ = 移動 / 左クリック = ウェイポイント追加(操作タブの「追加先」で機体を選ぶ)/ 右クリック = 最後の点を削除。</p>
+
+  <h2>2.4 イベントログとステータスバー</h2>
+  <p>イベントログの色は重要度を表します(赤 = Emergency/Critical、橙 = Warning、紫 = Notice、黒 = Info)。重要度の区分は MAVLink の STATUSTEXT と同じで、ログの内容は MAVLink タブの STATUSTEXT メッセージとしても送られます。</p>
+</section>
+
+<!-- ============ 3 シナリオ ============ -->
+<section class="chapter">
+  <h1>3. シナリオ</h1>
+  <h2>3.1 シナリオ一覧</h2>
+  <table>
+    <tr><th style="width:27%">シナリオ</th><th>内容</th><th style="width:28%">観察ポイント</th></tr>
+    <tr><td>① ドローン: 自動ミッション飛行</td><td>離陸 → 4 ウェイポイント → 帰還(RTL)→ 着陸 → 自動ディスアーム。西風 3m/s</td><td>目標に実測が追従する様子、風上へ傾いたまま飛ぶこと</td></tr>
+    <tr><td>② ラジコンカー: 未知障害物の回避走行</td><td>A* で計画した経路を Pure Pursuit で追従。地図に無いフェンス・コーンを LiDAR で発見して再計画</td><td>再計画の回数、カーブ手前の減速、横方向誤差</td></tr>
+    <tr><td>③ 協調: ドローン先行偵察</td><td>ドローンが上空 25m から先行して撮影し、見つけた障害物をローバーへ共有</td><td>LiDAR の届かない距離からの事前迂回</td></tr>
+    <tr><td>④ フェイルセーフ演習</td><td>西風 8m/s(突風)・ジオフェンス 90m。フェンス外の WP で自動 RETURN</td><td>故障注入(GPS 喪失・RC 喪失・電池)との組み合わせ</td></tr>
+    <tr><td>⑤ 自由演習</td><td>地図クリックで経路を作り、ゲインや環境を変えて試す</td><td>ゲインと応答の関係</td></tr>
+    <tr><td>⑥ AWS 連携: センサー × 機械学習の予知保全</td><td>両機が巡回しながら状態監視データを AWS へ送信 → 学習 → 推論 → 故障を検知して帰還・停止</td><td>データの流れ、しきい値、検知までの時間</td></tr>
+  </table>
+
+  <h2>3.2 シナリオの進め方</h2>
+  <ol>
+    <li>ツールバーでシナリオを選ぶ(操作タブ上部に説明と観察ポイントが表示される)</li>
+    <li>「▶ 開始」を押す。速度を ×2〜×4 にすると短時間で全体を見られる</li>
+    <li>観察したい内容に合わせて右のタブを切り替える(制御はグラフ・制御ブロック図、通信は MAVLink、AWS は AWS連携)</li>
+    <li>操作タブの故障注入やゲイン変更で条件を変え、「⟲ リセット」で最初からやり直す</li>
+  </ol>
+  <div class="note">シナリオ⑥は所要時間が長め(故障検知まで約 6 分)です。速度 ×4 にすると約 1.5 分で一通り見られます。</div>
+</section>
+
+<!-- ============ 4 各タブ ============ -->
+<section class="chapter">
+  <h1>4. 各タブの機能</h1>
+  <h2>4.1 操作タブ</h2>
+  <p>図 2-1 の右側がこのタブです。上から順に次の操作ができます。</p>
+  <table>
+    <tr><th style="width:24%">グループ</th><th>内容</th></tr>
+    <tr><td>シナリオと観察ポイント</td><td>選択中のシナリオの説明と、注目してほしい点</td></tr>
+    <tr><td>ドローン</td><td>ARM / 離陸 10m / MISSION / HOLD / RETURN / LAND / DISARM(飛行中の DISARM は拒否)</td></tr>
+    <tr><td>ローバー</td><td>ARM / AUTO / HOLD / RTL / DISARM</td></tr>
+    <tr><td>地図クリックで WP 追加</td><td>追加先(ローバー / ドローン / 追加しない)、ドローンの WP 高度、経路の全消去</td></tr>
+    <tr><td>環境・故障注入</td><td>風速・風向・突風、GPS(正常 / 精度低下 / 喪失)、RC 喪失、モーター1 故障、LiDAR 故障、ジオフェンス、電池 −15%</td></tr>
+    <tr><td>制御パラメーター</td><td>ドローンの位置 P・速度 P・姿勢 P・角速度 P・巡航速度・最大傾斜、ローバーの注視ゲイン・最小注視距離・巡航速度・速度 P(変更は即時反映)</td></tr>
+  </table>
+
+  <div class="avoid"><h2>4.2 計器タブ</h2>
+  <figure>
+    <img src="../screenshots/02_ドローン_計器.png" alt="">
+    <figcaption>図 4-1 計器タブ(上: ドローン、下: ローバー)</figcaption>
+  </figure></div>
+  <p>地上局ソフト(QGroundControl / Mission Planner)の HUD を簡略化した画面です。</p>
+  <ul>
+    <li><strong>ドローン</strong>: 人工水平儀(黄色の破線 = 制御器が狙っている姿勢)、方位、モード・段階・高度・速度・推力、4 モーターの出力バーと回転方向、ESC への PWM(µs)、電池(残量・電圧・セル電圧・電流)、GPS(Fix 種別・衛星数・EPH)、推定器の健全性と GPS 検定比</li>
+    <li><strong>ローバー</strong>: LiDAR の極座標表示(機首が上)、舵角ゲージ(最大 ±28°)、速度と目標、曲率、注視距離、横加速度(横滑り表示)、前方の空き、再計画回数、ステアリング・スロットルの PWM</li>
+  </ul>
+</section>
+
+<section class="chapter">
+  <div class="avoid"><h2>4.3 グラフタブ</h2>
+  <figure>
+    <img src="../screenshots/03_ドローン_カスケード制御グラフ.png" alt="">
+    <figcaption>図 4-2 グラフタブ「ドローン: カスケード制御の追従」</figcaption>
+  </figure></div>
+  <p>直近 60 秒の時系列を表示します。破線が目標、実線が実際の値です。上部のコンボボックスで 3 つのグループを切り替えます。</p>
+  <table>
+    <tr><th style="width:30%">グループ</th><th>表示する量</th></tr>
+    <tr><td>ドローン: カスケード制御の追従</td><td>高度(目標・実際・推定)、水平速度、ロール角、ピッチ角</td></tr>
+    <tr><td>ローバー: Pure Pursuit と速度制御</td><td>速度(目標・実際)、横方向誤差 XTE、舵角、曲率 κ</td></tr>
+    <tr><td>推定精度・電池・推力</td><td>水平位置の推定誤差と推定 σ、合計推力、両機の電池残量</td></tr>
+  </table>
+
+  <div class="avoid"><h2>4.4 制御ブロック図タブ</h2>
+  <figure>
+    <img src="../screenshots/04_制御ブロック図.png" alt="">
+    <figcaption>図 4-3 制御ブロック図(各ブロックの数値はその瞬間に流れている値)</figcaption>
+  </figure></div>
+  <p>ドローンは ① 位置 P → ② 速度 PID → ③ 加速度から傾き・推力への変換 → ④ 姿勢 P → ⑤ 角速度 PID → ⑥ ミキサー → ⑦ ESC・モーター → ⑧ 機体と風 → ⑨ 推定器 → ①② へフィードバック、の流れです。ローバーは ① A* → ② Pure Pursuit → ③ 速度計画と PID → ④ サーボ・ESC と、⑤ LiDAR による地図更新、⑥ 協調(シナリオ③)です。</p>
+</section>
+
+<section class="chapter">
+  <div class="avoid"><h2>4.5 MAVLink タブ</h2>
+  <figure>
+    <img src="../screenshots/08_MAVLink_フレーム解析.png" alt="">
+    <figcaption>図 4-4 MAVLink タブ(上: 送信フレーム一覧、下: 選択したフレームの分解)</figcaption>
+  </figure></div>
+  <p>両機が地上局へ送るテレメトリを、MAVLink 2 の実際のバイト列として生成します(SYS 1 = ドローン/PX4、SYS 2 = ローバー/ArduPilot)。行を選ぶと、ヘッダーの各バイトの意味、CRC の検証結果、フィールドの値(緯度経度・角度・電圧などの換算付き)を表示します。絞り込みで機体やメッセージの種類を選べます。</p>
+  <table>
+    <tr><th>メッセージ(ID)</th><th>周期</th><th>内容</th></tr>
+    <tr><td>HEARTBEAT (0)</td><td class="c">1Hz</td><td>機体種別・オートパイロット種別・アーム状態・custom_mode</td></tr>
+    <tr><td>SYS_STATUS (1)</td><td class="c">1Hz</td><td>電圧 mV・電流・残量</td></tr>
+    <tr><td>GPS_RAW_INT (24)</td><td class="c">2Hz</td><td>緯度経度・EPH/EPV・Fix 種別・衛星数</td></tr>
+    <tr><td>ATTITUDE (30)</td><td class="c">10Hz</td><td>ロール・ピッチ・ヨーと角速度</td></tr>
+    <tr><td>GLOBAL_POSITION_INT (33)</td><td class="c">5Hz</td><td>推定位置・高度・速度・方位</td></tr>
+    <tr><td>SERVO_OUTPUT_RAW (36)</td><td class="c">2〜4Hz</td><td>モーター・サーボの PWM</td></tr>
+    <tr><td>MISSION_CURRENT (42)</td><td class="c">1Hz</td><td>実行中のミッション項目</td></tr>
+    <tr><td>VFR_HUD (74)</td><td class="c">4Hz</td><td>対気・対地速度・高度・上昇率・スロットル</td></tr>
+    <tr><td>VIBRATION (241)</td><td class="c">2Hz</td><td>振動 X/Y/Z とクリッピング回数</td></tr>
+    <tr><td>STATUSTEXT (253)</td><td class="c">随時</td><td>イベントログの文(50 バイトまで)</td></tr>
+    <tr><td>OBSTACLE_DISTANCE (330)</td><td class="c">2Hz</td><td>ローバー LiDAR の 72 方位の距離</td></tr>
+    <tr><td>ESC_TELEMETRY_1_TO_4 (11030)</td><td class="c">2Hz</td><td>ArduPilot 方言。ESC の電圧・電流・回転数・温度</td></tr>
+  </table>
+</section>
+
+<section class="chapter">
+  <div class="avoid"><h2>4.6 解説タブ</h2>
+  <figure>
+    <img src="../screenshots/11_解説_PurePursuit.png" alt="">
+    <figcaption>図 4-5 解説タブ(左: 項目一覧、右: 本文)</figcaption>
+  </figure></div>
+  <p>仕組みの解説 27 項目を収録しています。各項目の末尾に根拠とした公式ドキュメント等を示し、最後の「出典一覧」から URL を開けます。</p>
+  <table>
+    <tr><th style="width:18%">グループ</th><th>項目</th></tr>
+    <tr><td>はじめに</td><td>全体像 / シミュレーターの簡略化(実機との違い)</td></tr>
+    <tr><td>ドローン</td><td>飛ぶ原理と Quad X / カスケード PID / ミキサーと飽和 / 状態推定 / フライトモード / フェイルセーフ / GNSS と RTK</td></tr>
+    <tr><td>ラジコンカー</td><td>自転車モデル / Pure Pursuit / 占有格子と A* / LiDAR と緊急停止 / PWM・ESC・サーボ</td></tr>
+    <tr><td>通信・協調</td><td>MAVLink 2 の仕組み / ドローン×ローバーの協調</td></tr>
+    <tr><td>AWS連携</td><td>全体像 / 状態監視センサーと特徴量 / IoT Core と MQTT / ルール・Firehose・S3 / Random Cut Forest / クラウドとエッジ / 誤報・見逃し・再学習 / 使わなかったサービス / 料金の考え方</td></tr>
+    <tr><td>法規制・出典</td><td>航空法・電波法・道路交通法の要点 / 出典一覧</td></tr>
+  </table>
+</section>
+
+<!-- ============ 5 ドローン ============ -->
+<section class="chapter">
+  <h1>5. ドローンの自動制御</h1>
+  <h2>5.1 カスケード制御とミキサー</h2>
+  <p>PX4 公式の「Controller Diagrams」と同じ 4 段の入れ子構成です。外側 2 ループ(位置・速度)は 50Hz、内側 2 ループ(姿勢・角速度)とミキサーは 400Hz で動きます。</p>
+  <table>
+    <tr><th style="width:20%">段</th><th style="width:16%">制御</th><th>入力 → 出力</th></tr>
+    <tr><td>① 位置</td><td>P</td><td>位置の誤差 → 速度の目標</td></tr>
+    <tr><td>② 速度</td><td>PID</td><td>速度の誤差 → 加速度の目標 → 傾きの目標と合計推力</td></tr>
+    <tr><td>③ 姿勢</td><td>P</td><td>角度の誤差 → 角速度の目標</td></tr>
+    <tr><td>④ 角速度</td><td>PID</td><td>角速度の誤差 → トルク</td></tr>
+    <tr><td>⑤ ミキサー</td><td>制御割当</td><td>合計推力と 3 軸トルク → 4 モーターの推力。飽和時はヨーを先に削る</td></tr>
+  </table>
+  <p>モーター配置は ArduPilot / PX4 共通の Quad X(M1 右前 CCW / M2 左後 CCW / M3 左前 CW / M4 右後 CW。ArduPilot のソースコード AP_MotorsMatrix.cpp で確認)。機体は質量 1.5kg、アーム長 225mm、1 モーター最大推力 8.5N で、ホバリング時の推力は約 43% です。</p>
+
+  <h2>5.2 状態推定</h2>
+  <p>IMU の加速度で位置・速度を予測し、GPS(10Hz)と気圧高度(20Hz)で補正するカルマンフィルタです。観測の誤差が予測から大きく外れたもの(イノベーション検定比 &gt; 1)は棄却します。GPS 精度低下時に混ざる 15m のマルチパス・ジャンプは、この検定で除かれます。GPS を喪失すると推定の不確かさが時間とともに広がり、水平 σ が 5m を超えると「位置推定破綻」として LAND に移ります。</p>
+  <figure>
+    <img src="../screenshots/10_GPS喪失_推定破綻.png" alt="">
+    <figcaption>図 5-1 GPS 喪失後に推定誤差(赤)と推定 σ(橙)が拡大し、LAND 中に風下へ流される様子(シナリオ④)</figcaption>
+  </figure>
+</section>
+
+<section class="chapter">
+  <h2>5.3 フライトモードとミッション</h2>
+  <table>
+    <tr><th style="width:18%">モード</th><th style="width:22%">ArduPilot の近いモード</th><th>内容</th></tr>
+    <tr><td>TAKEOFF</td><td>Auto の TAKEOFF</td><td>指定高度まで垂直上昇</td></tr>
+    <tr><td>HOLD</td><td>Loiter / Brake</td><td>その場で位置・高度を保持</td></tr>
+    <tr><td>MISSION</td><td>Auto</td><td>ミッション(MAV_CMD の列)を順に実行</td></tr>
+    <tr><td>RETURN</td><td>RTL</td><td>帰還高度(本シナリオは 30m)へ上昇 → ホーム上空 → 10m まで降下 → 着陸</td></tr>
+    <tr><td>LAND</td><td>Land</td><td>その場で降下(高度 8m 以上は 1.5m/s、以下は 0.7m/s)、着陸検知でディスアーム</td></tr>
+  </table>
+  <p>ミッション項目は MAVLink の MAV_CMD で表します: NAV_TAKEOFF(22)/ NAV_WAYPOINT(16)/ NAV_RETURN_TO_LAUNCH(20)/ NAV_LAND(21)/ DO_JUMP(177、巡回飛行に使用)。区間は「最近点から前方の点」を追いかけるので、横風で流されても線に戻ります。</p>
+
+  <h2>5.4 フェイルセーフ</h2>
+  <table>
+    <tr><th style="width:30%">条件</th><th style="width:20%">動作</th><th>根拠</th></tr>
+    <tr><td>電池残量 20% 未満</td><td>警告</td><td>PX4 BAT_LOW_THR 既定値</td></tr>
+    <tr><td>電池残量 10% 未満</td><td>RETURN</td><td>PX4 BAT_CRIT_THR 既定値</td></tr>
+    <tr><td>電池残量 5% 未満</td><td>LAND</td><td>PX4 BAT_EMERGEN_THR 既定値</td></tr>
+    <tr><td>RC 信号 0.5 秒途絶</td><td>RETURN(地上なら即ディスアーム)</td><td>PX4 COM_RC_LOSS_T 既定値</td></tr>
+    <tr><td>ジオフェンス逸脱</td><td>RETURN</td><td>本シナリオの設定</td></tr>
+    <tr><td>位置推定破綻(水平 σ &gt; 5m)</td><td>LAND</td><td>本シミュレーター独自の閾値</td></tr>
+    <tr><td>墜落検知</td><td>モーター停止</td><td>接地速度・姿勢・障害物接触で判定</td></tr>
+    <tr><td>クラウド/エッジの異常検知</td><td>RETURN</td><td>AWS 連携(8 章)</td></tr>
+  </table>
+  <p>複数が同時に起きた場合は「警告 &lt; RETURN &lt; LAND」の重い方へだけ移り、軽い動作には戻りません(PX4 と同じ方針)。</p>
+  <figure>
+    <img src="../screenshots/09_フェイルセーフ_ジオフェンス.png" alt="">
+    <figcaption>図 5-2 ジオフェンス(赤い破線)逸脱で自動 RETURN(シナリオ④)</figcaption>
+  </figure>
+</section>
+
+<!-- ============ 6 ローバー ============ -->
+<section class="chapter">
+  <h1>6. ラジコンカーの自律走行</h1>
+  <h2>6.1 車両モデル</h2>
+  <p>1/10 スケールの電動 RC カー(ホイールベース 0.33m、最大舵角 ±28°、2S LiPo)を、前後 2 輪に縮約した自転車モデルで計算します。横加速度がタイヤの摩擦限界(μ=0.8 → 約 7.8m/s²)を超える旋回はできず、計器に「横滑り」と表示されます。ステアリングサーボと ESC は ArduPilot 既定の PWM(1100 / 1500 / 1900µs)で駆動します。</p>
+  <h2>6.2 経路計画と Pure Pursuit</h2>
+  <ul>
+    <li><strong>占有格子と A*</strong>: 演習場を 0.5m のセルに分け、障害物を「車体半径 + 余裕 0.9m」だけ太らせて登録。A*(8 近傍)で最短経路を探し、見通しの通る点を飛ばして平滑化します。</li>
+    <li><strong>Pure Pursuit</strong>: 経路上で前方 Ld 先の注視点を決め、横ずれ x から曲率 κ = 2x / Ld²(Coulter, 1992)、舵角 δ = atan(L·κ) を求めます。Ld は速度に応じて 1.5〜6m。</li>
+    <li><strong>速度計画</strong>: 巡航 3m/s。曲率が大きい所は横加速度 3m/s² を超えないよう減速し、最後のウェイポイント手前でも減速します。</li>
+  </ul>
+  <h2>6.3 LiDAR と障害物回避</h2>
+  <p>水平 360°・72 本・最大 12m・10Hz の 2D LiDAR で検出した点を地図に登録し、残りの経路が塞がれたら即座に再計画します。今の舵角で進む円弧上の車幅の帯で「前方の空き」を測り、止まり切れる速度まで落とします(0.4m 未満で緊急停止、2 秒動けなければ少し後退して再計画)。</p>
+  <figure>
+    <img src="../screenshots/06_ローバー_PurePursuitグラフ.png" alt="">
+    <figcaption>図 6-1 未知障害物の回避走行(シナリオ②)。速度・横方向誤差・舵角・曲率</figcaption>
+  </figure>
+</section>
+
+<section class="chapter">
+  <figure>
+    <img src="../screenshots/05_ローバー_LiDAR回避_計器.png" alt="" style="width:74%">
+    <figcaption>図 6-2 LiDAR でフェンスを発見した瞬間(地図の橙の点・計器の極座標表示)</figcaption>
+  </figure>
+
+  <!-- ============ 7 協調 ============ -->
+  <h1>7. ドローン × ローバーの協調</h1>
+  <p>シナリオ③では、ドローンがローバーの予定経路の上空 25m を先行して飛び、下向きカメラ(画角 70°、撮影半径 = 高度 × tan35° ≒ 17.5m)に入った障害物を検出して、推定位置の誤差を含んだ位置で共有地図へ送ります(遅延 0.3 秒)。ローバーは受け取った障害物を地図に載せ、経路が塞がれていれば即座に再計画します。</p>
+  <figure>
+    <img src="../screenshots/07_協調_ドローン先行偵察.png" alt="" style="width:74%">
+    <figcaption>図 7-1 協調偵察。水色の円 = 撮影範囲、紫 = ドローンから受け取った障害物</figcaption>
+  </figure>
+  <div class="note">シナリオ②(LiDAR だけ)と比べると、壁の手前まで行って引き返す動きや急ブレーキが減ります。上空からの「見通しの差」が協調の価値です。</div>
+</section>
+
+<!-- ============ 8 AWS ============ -->
+<section class="chapter">
+  <h1>8. センサー × AWS 機械学習連携</h1>
+  <h2>8.1 全体の流れ</h2>
+  <ol>
+    <li>機体の状態監視センサー(ESC テレメトリ・振動・温度)を 1 秒ごとに JSON にまとめ、MQTT(QoS 1)で送信</li>
+    <li><strong>AWS IoT Core</strong> が受信し、<strong>ルールエンジン</strong>が SQL で加工</li>
+    <li>アクション 1: <strong>Amazon Data Firehose</strong> がバッファ間隔ごとに <strong>Amazon S3</strong> へ一括配信(データレイク)</li>
+    <li>S3 の正常データで <strong>SageMaker AI</strong> の学習ジョブ(組み込み Random Cut Forest)→ リアルタイム推論エンドポイント</li>
+    <li>アクション 2: <strong>AWS Lambda</strong> が InvokeEndpoint でスコアを取り、しきい値(平均 + 3σ)を連続 5 回超えたら指令トピックへ Publish</li>
+    <li>機体が指令を受信 → ドローンは RETURN、ローバーは HOLD。結果を応答トピックと <strong>Device Shadow</strong> へ報告</li>
+    <li>推論場所を「エッジ」にすると、<strong>AWS IoT Greengrass V2</strong> で機体上に配備したモデルが通信を介さずに判断</li>
+  </ol>
+  <div class="note warn">実際の AWS には接続しません。トピック規約・クォータ・API の入出力形式・状態遷移は公式ドキュメントに合わせ、通信遅延・学習時間・エンドポイント作成時間は学習用に短縮した仮定値です。Random Cut Forest は論文と SageMaker の説明どおりの手順で実際に計算しており、スコアは本物の判定結果です。</div>
+
+  <h2>8.2 AWS 連携タブの操作</h2>
+  <table>
+    <tr><th style="width:22%">項目</th><th>内容</th></tr>
+    <tr><td>AWS 連携を有効にする</td><td>オンで MQTT 接続・送信を開始(シナリオ⑥では最初からオン)</td></tr>
+    <tr><td>シナリオ⑥の自動進行</td><td>オンなら、学習データが貯まり次第 学習 → エンドポイント作成 → 故障注入 まで自動で進む。オフなら下のタブのボタンで手動</td></tr>
+    <tr><td>送信</td><td>MQTT トピック / Basic Ingest(ブローカーを通らずルールへ直接。メッセージ料金がかからない)</td></tr>
+    <tr><td>推論</td><td>クラウド(SageMaker + Lambda)/ エッジ(Greengrass)</td></tr>
+    <tr><td>異常時 / 連続 N 回</td><td>警告のみ / 自動で帰還・停止。しきい値を連続何回超えたら異常とするか(既定 5)</td></tr>
+    <tr><td>LTE 片道遅延 / 圏外</td><td>通信遅延(既定 45ms・仮定値)、機体ごとの圏外の切替</td></tr>
+    <tr><td>故障</td><td>プロペラ損傷(モーター選択)・軸受劣化・電池劣化・ローバー車輪軸受・冷却不良(0〜1)</td></tr>
+    <tr><td>警報を解除</td><td>警報状態をリセットして再び検知できるようにする</td></tr>
+  </table>
+</section>
+
+<section class="chapter">
+  <div class="avoid"><h2>8.3 構成図</h2>
+  <figure>
+    <img src="../screenshots/12_AWS_構成図_データ収集中.png" alt="">
+    <figcaption>図 8-1 構成図(データ収集中)。Firehose のバッファから 60 秒ごとに S3 へ配信される</figcaption>
+  </figure></div>
+  <p>各サービスの箱に、現在の状態と通過件数を表示します。オレンジの実線矢印はデータが流れている経路、灰色の破線はまだ使われていない経路です。表紙の図は、学習・エンドポイント作成を経て異常検知の指令が出た後の状態です。</p>
+  <table>
+    <tr><th style="width:24%">箱</th><th>表示内容</th></tr>
+    <tr><td>ドローン / ローバー(モノ)</td><td>接続状態(圏外ならオフラインキュー件数)、送信件数、振動、最新スコアと連続超過回数、モデル版</td></tr>
+    <tr><td>AWS IoT Core</td><td>受信件数、課金計量件数(5KB 単位)、送信方式、認証方式</td></tr>
+    <tr><td>ルールエンジン</td><td>起動回数、アクション実行回数、SQL の状態、トピックフィルター</td></tr>
+    <tr><td>Data Firehose / S3</td><td>バッファ件数・次の配信までの秒数 / オブジェクト数、機体ごとのレコード数(学習に使える件数)</td></tr>
+    <tr><td>SageMaker 学習 / 推論</td><td>学習ジョブの状態 / エンドポイントの状態と呼び出し回数</td></tr>
+    <tr><td>Lambda / 指令</td><td>実行回数・ウォーム状態 / 警報回数・検知遅延(センサー計測から指令受信まで)</td></tr>
+    <tr><td>Greengrass / 料金</td><td>エッジ配備の状態 / IoT Core の料金の概算(公式の例示単価)</td></tr>
+  </table>
+</section>
+
+<section class="chapter">
+  <div class="avoid"><h2>8.4 センサー</h2>
+  <figure>
+    <img src="../screenshots/14_AWS_センサーと異常スコア.png" alt="">
+    <figcaption>図 8-2 センサーと異常スコア。プロペラ M2 の損傷で振動が増え、スコアがしきい値(赤の破線)を超えた</figcaption>
+  </figure></div>
+  <table>
+    <tr><th style="width:22%">センサー</th><th>内容</th></tr>
+    <tr><td>ESC テレメトリ</td><td>モーターごとの回転数・電流・温度(1℃ 単位)・電圧と推力効率。回転数 ≒ KV(920rpm/V)× 電圧 × スロットル × 負荷係数で、ホバリング時は約 5,000rpm</td></tr>
+    <tr><td>振動</td><td>加速度計出力の標準偏差(m/s²)。ArduPilot の目安線: 30 未満は概ね許容、30 超は問題の可能性、60 超はほぼ確実に支障。16G 張り付きのクリッピング回数も表示</td></tr>
+    <tr><td>ローバー</td><td>車輪回転数(タイヤ径 65mm)、モーター温度、ESC 電流、振動 X/Y/Z</td></tr>
+    <tr><td>グラフ</td><td>両機の異常スコアとしきい値、ドローンの振動、ローバーの振動とモーター温度</td></tr>
+  </table>
+  <p><strong>特徴量(機械学習への入力)</strong>: ドローンは 6 次元(振動 X/Y/Z・回転数のばらつき・温度のばらつき・平均スロットル)、ローバーは 4 次元(振動 Z・速度・モーター温度上昇・ESC 電流)。いずれも 1 秒窓の平均です。</p>
+</section>
+
+<section class="chapter">
+  <div class="avoid"><h2>8.5 MQTT ログ</h2>
+  <figure>
+    <img src="../screenshots/15_AWS_MQTTログ.png" alt="">
+    <figcaption>図 8-3 MQTT ログ。選択しているのはクラウドからドローンへの異常検知の指令(↓)</figcaption>
+  </figure></div>
+  <p>送受信したメッセージを、時刻・向き(↑ 機体→クラウド / ↓ クラウド→機体 / ☁ シャドウ / × 切断)・モノ・トピック・QoS・バイト数で一覧表示します。行を選ぶと、トピックの検証結果(256 バイト・スラッシュ 7 個の上限)、課金上の件数(5KB 単位)、整形した JSON を表示します。</p>
+  <table>
+    <tr><th style="width:30%">トピック</th><th>用途</th></tr>
+    <tr><td class="mono">dt/autosim/field-a/&lt;モノ&gt;/health</td><td>状態監視テレメトリ(AWS ホワイトペーパー推奨の dt/ 形式)</td></tr>
+    <tr><td class="mono">cmd/autosim/field-a/&lt;モノ&gt;/alert</td><td>異常検知の指令(session-id・res-topic・action・score・threshold)</td></tr>
+    <tr><td class="mono">cmd/autosim/field-a/&lt;モノ&gt;/res</td><td>指令の実行結果</td></tr>
+    <tr><td class="mono">$aws/rules/autosim_health/...</td><td>Basic Ingest で送る場合</td></tr>
+    <tr><td class="mono">$aws/things/&lt;モノ&gt;/shadow/update</td><td>Device Shadow の更新</td></tr>
+  </table>
+</section>
+
+<section class="chapter">
+  <div class="avoid"><h2>8.6 ルール・S3</h2>
+  <figure>
+    <img src="../screenshots/17_AWS_ルールとS3.png" alt="">
+    <figcaption>図 8-4 ルール・S3。上: ルールの SQL、左: ルールの出力、右: S3 に配信されたオブジェクト</figcaption>
+  </figure></div>
+  <ul>
+    <li><strong>SQL</strong>: 既定は <span class="mono">SELECT *, topic(4) AS thing_from_topic, timestamp() AS ingest_ts FROM 'dt/autosim/+/+/health'</span>。書き換えて「SQL を適用」で反映(例: <span class="mono">WHERE vibe.x &gt; 30</span> を付けると振動が大きいときだけ保存・推論)。SELECT・AS・WHERE・AND/OR/NOT・比較・四則演算・topic(n)・timestamp()・clientid()・abs()・round() に対応。</li>
+    <li><strong>Firehose のバッファ</strong>: 間隔 0〜900 秒(既定 300)、サイズ 1〜128MiB(既定 5)。先に満たした条件で S3 へ配信。シナリオ⑥は 60 秒。</li>
+    <li><strong>S3 のキー</strong>: <span class="mono">autosim-datalake/YYYY/MM/dd/HH/autosim-health-stream-1-日時-ランダム文字列</span>(Firehose 既定の命名に準拠)。</li>
+  </ul>
+</section>
+
+<section class="chapter">
+  <div class="avoid"><h2>8.7 学習・推論</h2>
+  <figure>
+    <img src="../screenshots/16_AWS_学習と推論.png" alt="" style="width:72%">
+    <figcaption>図 8-5 学習・推論。学習ジョブの状態遷移、モデル、しきい値、エンドポイント、評価、InvokeEndpoint の入出力</figcaption>
+  </figure></div>
+  <table>
+    <tr><th style="width:24%">ボタン / 表示</th><th>内容</th></tr>
+    <tr><td>学習ジョブ開始</td><td>S3 の学習用データ(動作中・暖機 90 秒以降)が規定件数(シナリオ⑥は 200 件)以上あれば開始。Starting → Downloading → Training → Uploading → Completed</td></tr>
+    <tr><td>エンドポイント作成</td><td>Creating → InService(既存なら Updating で新しいモデル版に切替)</td></tr>
+    <tr><td>エッジへ配備</td><td>Greengrass のコンポーネント配備。IN_PROGRESS → COMPLETED(機体がオンラインのときのみ)</td></tr>
+    <tr><td>モデル</td><td>特徴量名、標準化の平均・標準偏差、しきい値 = スコア平均 + 3σ(木の構築に使わなかった 2 割で算出)</td></tr>
+    <tr><td>評価</td><td>シミュレーターが知る正解と比較した TP / FP / TN / FN、適合率・再現率・誤報率</td></tr>
+    <tr><td>InvokeEndpoint</td><td>リクエスト <span class="mono">{"instances":[{"features":[...]}]}</span>、レスポンス <span class="mono">{"scores":[{"score":...}]}</span></td></tr>
+  </table>
+
+  <h2>8.8 デバイスシャドウ</h2>
+  <p>各機体のシャドウ文書(desired = クラウドが望む状態、reported = 機体の報告)を JSON で表示します。ファームウェア版・推論場所・モデル版・健全性・最新スコアなどが入り、更新のたびに version が 1 増えます。</p>
+
+  <h2>8.9 誤報と見逃し</h2>
+  <ul>
+    <li>スコアの分布は右に裾が長いため、平均 + 3σ を超える正常データは数 % あります。そのため「連続 5 回」で判定しています(増やすと誤報は減り、検知は遅れる)。</li>
+    <li>暖機中は温度が上がり続けるので学習から除きます(除かないと、温度が落ち着いた後の値が「範囲外」に見えて誤報が続く)。</li>
+    <li>電池切れ間際の帰還・降下のように学習データに無い飛び方は誤報の原因になります。多様な状態のデータで再学習するのが対策です。</li>
+  </ul>
+</section>
+
+<!-- ============ 9 一覧 ============ -->
+<section class="chapter">
+  <h1>9. 故障注入とパラメーター一覧</h1>
+  <h2>9.1 故障注入</h2>
+  <table>
+    <tr><th style="width:22%">故障</th><th style="width:16%">場所</th><th>起きること</th></tr>
+    <tr><td>風速・風向・突風</td><td>操作</td><td>機体が風上へ傾く、推力・電流が増える、突風で姿勢が乱れる</td></tr>
+    <tr><td>GPS 精度低下</td><td>操作</td><td>EPH 4.5m・衛星 5、時々 15m のジャンプ(推定器が棄却)。アーム前チェックで拒否</td></tr>
+    <tr><td>GPS 喪失</td><td>操作</td><td>推測航法 → 推定 σ が拡大 → 5m 超で LAND</td></tr>
+    <tr><td>RC 喪失</td><td>操作</td><td>ドローン: 0.5 秒で RETURN / ローバー: 1.5 秒で HOLD</td></tr>
+    <tr><td>モーター1 故障</td><td>操作</td><td>姿勢制御不能 → 墜落検知 → モーター停止</td></tr>
+    <tr><td>LiDAR 故障</td><td>操作</td><td>自律走行中のローバーが HOLD</td></tr>
+    <tr><td>電池 −15%</td><td>操作</td><td>残量に応じて警告 → RETURN → LAND</td></tr>
+    <tr><td>プロペラ損傷</td><td>AWS連携</td><td>推力最大 30% 低下、回転数の 2 乗に比例する振動、回転数のばらつき</td></tr>
+    <tr><td>軸受劣化</td><td>AWS連携</td><td>電流・温度の上昇、高周波振動の増加</td></tr>
+    <tr><td>電池劣化</td><td>AWS連携</td><td>内部抵抗の増加 → 電圧降下と発熱</td></tr>
+    <tr><td>車輪軸受 / 冷却不良</td><td>AWS連携</td><td>速度の 2 乗に比例する振動 / モーター温度の上昇</td></tr>
+    <tr><td>圏外</td><td>AWS連携</td><td>送信はオフラインキューへ(上限 300 件)。復帰後に毎秒 100 件以内で再送</td></tr>
+  </table>
+
+  <h2>9.2 制御パラメーター(操作タブ)</h2>
+  <table>
+    <tr><th>パラメーター</th><th class="c">既定値</th><th>変えたときの傾向</th></tr>
+    <tr><td>ドローン 位置 P</td><td class="c">0.95</td><td>上げると速く収束するが行き過ぎが出る</td></tr>
+    <tr><td>ドローン 速度 P</td><td class="c">1.8</td><td>上げると風への反応が速い、上げすぎると揺れる</td></tr>
+    <tr><td>ドローン 姿勢 P</td><td class="c">6.5</td><td>下げると姿勢が目標に遅れて付いていく</td></tr>
+    <tr><td>ドローン 角速度 P</td><td class="c">16</td><td>上げすぎるとモーター遅れと合わさって細かく振動</td></tr>
+    <tr><td>ドローン 巡航速度 / 最大傾斜</td><td class="c">5m/s / 35°</td><td>傾斜を小さくすると強風で位置を保てなくなる</td></tr>
+    <tr><td>ローバー 注視ゲイン / 最小注視距離</td><td class="c">0.6 / 1.5m</td><td>短いと経路に沿うが蛇行しやすい、長いと角を内側へショートカット</td></tr>
+    <tr><td>ローバー 巡航速度 / 速度 P</td><td class="c">3m/s / 0.35</td><td>速いほどカーブ手前の減速が大きい</td></tr>
+  </table>
+  <div class="note">ゲインの数値は本シミュレーターの機体向けに物理単位で設計した値で、PX4 / ArduPilot のパラメーター値とは単位が異なります。</div>
+</section>
+
+<!-- ============ 10 仕様 ============ -->
+<section class="chapter">
+  <h1>10. 技術仕様</h1>
+  <h2>10.1 シミュレーション</h2>
+  <table>
+    <tr><th style="width:26%">項目</th><th>仕様</th></tr>
+    <tr><td>計算刻み</td><td>400Hz(2.5ms)固定。外側制御ループ 50Hz、記録 20Hz</td></tr>
+    <tr><td>座標系</td><td>NED(x=北・y=東・z=下)、機体は FRD。角度は北=0°・時計回り正</td></tr>
+    <tr><td>演習場</td><td>200m 四方(架空。緯度 35.9° 経度 139.9° 付近を原点とする平面近似)</td></tr>
+    <tr><td>乱数</td><td>シード固定。同じシナリオ・同じシードなら同じ結果</td></tr>
+    <tr><td>プログラム構成</td><td>src/AutoSim.Core(物理・制御・推定・計画・MAVLink・センサー・AWS シミュレーション。画面に依存しない)/ src/AutoSim.App(WinForms の画面)/ tests/AutoSim.Tests(xUnit 74 件)</td></tr>
+  </table>
+  <h2>10.2 センサー</h2>
+  <table>
+    <tr><th style="width:26%">センサー</th><th>仕様</th></tr>
+    <tr><td>GNSS</td><td>10Hz。ドローンは単独測位(EPH 0.8m)、ローバーは RTK Fixed(EPH 5cm)</td></tr>
+    <tr><td>気圧高度計 / IMU</td><td>20Hz・雑音 σ0.25m / 400Hz・雑音とランダムウォークのバイアス(振動で雑音増)</td></tr>
+    <tr><td>2D LiDAR</td><td>360°・72 本・最大 12m・10Hz・測距雑音 ±2cm</td></tr>
+    <tr><td>状態監視</td><td>ESC テレメトリと振動 10Hz、AWS への送信 1Hz(1 秒窓の平均)</td></tr>
+  </table>
+  <h2>10.3 AWS 関連の仕様値(公式ドキュメントで確認)</h2>
+  <table>
+    <tr><th style="width:30%">項目</th><th>値</th></tr>
+    <tr><td>MQTT ペイロード</td><td>最大 128KB</td></tr>
+    <tr><td>トピック</td><td>256 バイト以内、スラッシュ 7 個まで(Basic Ingest の先頭 3 個は数えない)、先頭 $ は予約</td></tr>
+    <tr><td>1 接続あたり</td><td>PUBLISH 毎秒 100 件、512KB/s、購読 50 件、未応答の QoS 1 は 100 件</td></tr>
+    <tr><td>キープアライブ</td><td>30〜1,200 秒</td></tr>
+    <tr><td>Firehose BufferingHints</td><td>間隔 0〜900 秒(既定 300)、サイズ 1〜128MiB(既定 5)</td></tr>
+    <tr><td>RCF ハイパーパラメーター</td><td>feature_dim 1〜10000(必須)、num_trees 50〜1000(既定 100)、num_samples_per_tree 1〜2048(既定 256)</td></tr>
+    <tr><td>InvokeEndpoint</td><td>本文最大 6MB、モデルは 60 秒以内に応答</td></tr>
+    <tr><td>推奨インスタンス(RCF)</td><td>学習: ml.m4 / ml.c4 / ml.c5 系、推論: ml.c5.xl</td></tr>
+    <tr><td>料金の例示単価</td><td>メッセージ 100 万件 1.00 USD(5KB 単位)、ルール・アクション 100 万件 0.15 USD、接続 100 万分 0.08 USD(料金ページの例示リージョン)</td></tr>
+  </table>
+</section>
+
+<!-- ============ 11 検証 ============ -->
+<section class="chapter">
+  <h1>11. 検証結果</h1>
+  <p>自動テスト 74 件がすべて合格しています(<span class="mono">dotnet test</span>)。主な確認内容は次のとおりです。</p>
+  <table>
+    <tr><th style="width:20%">分野</th><th>確認内容</th></tr>
+    <tr><td>MAVLink</td><td>HEARTBEAT・ATTITUDE(末尾ゼロ切り詰め込み)・SERVO_OUTPUT_RAW・STATUSTEXT・VIBRATION・ESC_TELEMETRY_1_TO_4 のフレームが公式 Python 実装 pymavlink 2.4.50 の出力とバイト一致。12 メッセージの CRC_EXTRA が一致。CRC-16/MCRF4XX のチェック値 0x6F91</td></tr>
+    <tr><td>ドローン制御</td><td>ミキサーの符号、離陸と高度保持、風の中での位置保持と風上への傾き、ミッション完遂と着陸</td></tr>
+    <tr><td>ローバー</td><td>定常旋回半径 = L/tanδ、摩擦限界での横滑り、Pure Pursuit の曲率式と収束、A* の回避と到達不能判定、未知障害物シナリオの完走、協調で LiDAR 圏外から再計画</td></tr>
+    <tr><td>フェイルセーフ</td><td>RC 喪失、電池 20/10/5%、ジオフェンス、GPS 喪失、マルチパス棄却、アーム前チェック、モーター故障、ローバーの RC 喪失・LiDAR 故障・低電圧</td></tr>
+    <tr><td>センサー</td><td>正常機の振動 30 未満、プロペラ損傷で 30 超と回転数の補償、軸受劣化で温度上昇、温度の 1℃ 単位</td></tr>
+    <tr><td>AWS・機械学習</td><td>トピック検証とフィルター照合、IoT SQL、RCF のハイパーパラメーター範囲と外れ値検出、Firehose の 60 秒配信と S3 キー形式、学習ジョブの状態遷移、InvokeEndpoint の JSON 形式、Shadow の version、Basic Ingest は課金計量 0、オフラインキューと再送、エッジ推論は圏外でも帰還・クラウド推論は圏外だと指令が届かない、警告のみの方針、故障前は誤報 0・故障後 15 秒以内に検知</td></tr>
+  </table>
+  <h2>11.1 シナリオ⑥の実行例</h2>
+  <table>
+    <tr><th>時刻</th><th>出来事</th></tr>
+    <tr><td class="c">0〜300 秒</td><td>両機が巡回。Firehose が 60 秒ごとに S3 へ配信</td></tr>
+    <tr><td class="c">302 秒</td><td>学習用データ 200 件以上 → 学習ジョブ開始(両機)</td></tr>
+    <tr><td class="c">321 秒</td><td>学習完了(ドローンのしきい値 3.53)→ エンドポイント作成</td></tr>
+    <tr><td class="c">333 秒</td><td>エンドポイント InService</td></tr>
+    <tr><td class="c">358 秒</td><td>プロペラ M2 損傷を注入</td></tr>
+    <tr><td class="c">362 秒</td><td>スコア 7.33 &gt; 3.53 が 5 回連続 → クラウドから RTL 指令 → ドローン RETURN(検知遅延 約 100ms)</td></tr>
+    <tr><td class="c">373〜377 秒</td><td>ローバーの車輪軸受損傷を注入 → 約 4.5 秒で HOLD</td></tr>
+  </table>
+  <p>この実行では、故障を入れる前の誤報は 0 件、故障後の判定はすべて異常(ドローンの適合率 100%)でした。</p>
+</section>
+
+<!-- ============ 12 違い ============ -->
+<section class="chapter">
+  <h1>12. 実機との違い・未確認事項</h1>
+  <h2>12.1 簡略化している点</h2>
+  <ul>
+    <li>姿勢は推定せず、真値に微小な雑音を加えて使用(実機は IMU と地磁気から推定)</li>
+    <li>推定器は軸ごとに独立した線形カルマンフィルタ(実機の EKF は 20 数状態)</li>
+    <li>推力はスロットルに比例(実機は回転数の 2 乗に比例し電圧でも変わる)</li>
+    <li>ローバーはキネマティック自転車モデル(スリップ角・荷重移動は無視)</li>
+    <li>カメラは撮影範囲内の障害物を必ず検出。ドローンは障害物回避をしない</li>
+    <li>RC・テレメトリの通信は届くか届かないかの 2 値</li>
+    <li>AWS 連携は実サービスに接続しない。通信遅延・Lambda の起動時間・学習とエンドポイント作成の所要時間は短縮した仮定値</li>
+    <li>故障が振動・温度・電流へ与える影響の大きさは、物理的な傾向に沿った仮定のモデル</li>
+    <li>RCF のスコアの絶対値は実装依存で、SageMaker の出力値とは一致しない(しきい値との比較で判定)</li>
+  </ul>
+  <h2>12.2 未確認事項</h2>
+  <div class="note warn">
+    <ul style="margin:0">
+      <li>PX4 の制御ゲイン既定値(MC_ROLLRATE_P 等)はパラメーターリファレンスから取得できなかったため引用していない</li>
+      <li>総務省の電波利用ポータルは自動取得が拒否されたため、検索結果と国土交通省の資料で内容を確認した</li>
+      <li>SageMaker Edge Manager の提供終了(2024-04-26)は、AWS の公式告知ページを直接確認できず解説記事による</li>
+      <li>IoT Core の東京リージョンの単価、SageMaker・Firehose・S3・Lambda の単価は未確認のため、料金の概算に含めていない</li>
+    </ul>
+  </div>
+  <h2>12.3 使わなかった AWS サービス</h2>
+  <p>予知保全向けの専用サービスは終了済み・終了予定のため使っていません: AWS IoT Analytics(2025-12-15 サポート終了)、AWS IoT Events(2026-05-20 サポート終了)、Amazon Lookout for Equipment(2026-10-07 サポート終了)。構成は IoT Core・Firehose・S3・SageMaker・Lambda・Greengrass という汎用サービスの組み合わせにしています。</p>
+</section>
+
+<!-- ============ 13 出典 ============ -->
+<section class="chapter">
+  <h1>13. 出典</h1>
+  <p>確認日: 制御・通信・法規制は 2026-10-06、AWS 関連は 2026-10-07。</p>
+  <table class="src">
+    <tr><th>資料</th><th>URL</th></tr>
+    <tr><td>PX4 Controller Diagrams</td><td>https://docs.px4.io/main/en/flight_stack/controller_diagrams.html</td></tr>
+    <tr><td>PX4 Multicopter PID Tuning Guide</td><td>https://docs.px4.io/main/en/config_mc/pid_tuning_guide_multicopter.html</td></tr>
+    <tr><td>PX4 Safety Configuration</td><td>https://docs.px4.io/main/en/config/safety.html</td></tr>
+    <tr><td>PX4 Using the ECL EKF</td><td>https://docs.px4.io/main/en/advanced_config/tuning_the_ecl_ekf.html</td></tr>
+    <tr><td>ArduPilot Copter Flight Modes</td><td>https://ardupilot.org/copter/docs/flight-modes.html</td></tr>
+    <tr><td>ArduPilot Failsafe(一覧・Battery・Radio)</td><td>https://ardupilot.org/copter/docs/failsafe-landing-page.html</td></tr>
+    <tr><td>ArduPilot Connect ESCs and Motors</td><td>https://ardupilot.org/copter/docs/connect-escs-and-motors.html</td></tr>
+    <tr><td>ArduPilot AP_MotorsMatrix.cpp</td><td>https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_Motors/AP_MotorsMatrix.cpp</td></tr>
+    <tr><td>ArduPilot Rover(Modes・Navigation Tuning)</td><td>https://ardupilot.org/rover/docs/rover-control-modes.html</td></tr>
+    <tr><td>ArduPilot Servo / BendyRuler</td><td>https://ardupilot.org/rover/docs/common-servo.html</td></tr>
+    <tr><td>ArduPilot Measuring Vibration</td><td>https://ardupilot.org/copter/docs/common-measuring-vibration.html</td></tr>
+    <tr><td>MAVLink Common Messages / Serialization</td><td>https://mavlink.io/en/messages/common.html</td></tr>
+    <tr><td>pymavlink(突合に使用)</td><td>https://pypi.org/project/pymavlink/</td></tr>
+    <tr><td>Coulter, Pure Pursuit, CMU-RI-TR-92-01</td><td>https://publications.ri.cmu.edu/implementation-of-the-pure-pursuit-path-tracking-algorithm/</td></tr>
+    <tr><td>Guha ほか, Robust Random Cut Forest, ICML 2016</td><td>(論文。SageMaker の How RCF Works の参考文献)</td></tr>
+    <tr><td>AWS IoT Core endpoints and quotas</td><td>https://docs.aws.amazon.com/general/latest/gr/iot-core.html</td></tr>
+    <tr><td>Designing MQTT Topics for AWS IoT Core</td><td>https://docs.aws.amazon.com/whitepapers/latest/designing-mqtt-topics-aws-iot-core/mqtt-design-best-practices.html</td></tr>
+    <tr><td>AWS IoT SQL reference</td><td>https://docs.aws.amazon.com/iot/latest/developerguide/iot-sql-reference.html</td></tr>
+    <tr><td>AWS IoT rule actions</td><td>https://docs.aws.amazon.com/iot/latest/developerguide/iot-rule-actions.html</td></tr>
+    <tr><td>AWS IoT reserved topics</td><td>https://docs.aws.amazon.com/iot/latest/developerguide/reserved-topics.html</td></tr>
+    <tr><td>Firehose BufferingHints</td><td>https://docs.aws.amazon.com/firehose/latest/APIReference/API_BufferingHints.html</td></tr>
+    <tr><td>SageMaker Random Cut Forest</td><td>https://docs.aws.amazon.com/sagemaker/latest/dg/randomcutforest.html</td></tr>
+    <tr><td>How RCF Works / Hyperparameters / Response Formats</td><td>https://docs.aws.amazon.com/sagemaker/latest/dg/rcf_how-it-works.html</td></tr>
+    <tr><td>SageMaker InvokeEndpoint</td><td>https://docs.aws.amazon.com/sagemaker/latest/APIReference/API_runtime_InvokeEndpoint.html</td></tr>
+    <tr><td>SageMaker DescribeTrainingJob</td><td>https://docs.aws.amazon.com/sagemaker/latest/APIReference/API_DescribeTrainingJob.html</td></tr>
+    <tr><td>Greengrass V2 machine learning components</td><td>https://docs.aws.amazon.com/greengrass/v2/developerguide/machine-learning-components.html</td></tr>
+    <tr><td>AWS IoT Events end of support</td><td>https://docs.aws.amazon.com/iotevents/latest/developerguide/iotevents-end-of-support.html</td></tr>
+    <tr><td>AWS IoT Analytics end of support</td><td>https://docs.aws.amazon.com/iotanalytics/latest/userguide/iotanalytics-end-of-support.html</td></tr>
+    <tr><td>Amazon Lookout for Equipment</td><td>https://docs.aws.amazon.com/lookout-for-equipment/latest/ug/what-is.html</td></tr>
+    <tr><td>AWS IoT Core pricing</td><td>https://aws.amazon.com/iot-core/pricing/</td></tr>
+    <tr><td>国土交通省 無人航空機の飛行ルール</td><td>https://www.mlit.go.jp/koku/koku_fr10_000041.html</td></tr>
+    <tr><td>総務省 ドローン等に用いられる無線設備</td><td>https://www.tele.soumu.go.jp/j/sys/others/drone/</td></tr>
+    <tr><td>警察庁 遠隔操作型小型車の概要</td><td>https://www.npa.go.jp/bureau/traffic/selfdriving/roadtesting/enkakusousakogatashanogaiyou2.pdf</td></tr>
+  </table>
+</section>
+
+</body>
+</html>
