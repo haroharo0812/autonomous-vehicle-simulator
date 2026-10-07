@@ -190,5 +190,76 @@ public static class Scenarios
         },
     };
 
-    public static readonly Scenario[] All = [DroneBasic, RoverAvoid, Coop, Failsafe, Free];
+    /// <summary>シナリオ⑥の自動進行(学習 → 配備 → 故障注入)を行うか。false なら AWS タブのボタンで手動操作。</summary>
+
+
+    public static readonly Scenario AwsPredictive = new()
+    {
+        Id = "aws-ml",
+        Title = "⑥ AWS 連携: センサー × 機械学習の予知保全",
+        Description = "ドローンとローバーが巡回しながら、状態監視センサー(ESC テレメトリ・振動・温度)を AWS IoT Core へ 1 秒ごとに送信。" +
+                      "Firehose で S3 に貯めたデータから SageMaker の Random Cut Forest で「正常」を学習し、エンドポイントで推論。" +
+                      "その後に入れたプロペラ損傷・車輪軸受の損傷を異常として検知し、指令トピック経由で帰還/停止させます。",
+        Points =
+        [
+            "AWS 連携タブの構成図: 各サービスを通ったメッセージ数と状態が増えていく。Firehose はバッファ間隔(この演習は 60 秒)ごとにしか S3 へ届かない",
+            "S3 の学習用データ(動作中・暖機 90 秒以降)が 200 件たまると学習ジョブ(Starting → Downloading → Training → Uploading → Completed)→ エンドポイント作成(Creating → InService)",
+            "InService の 25 秒後にドローンのプロペラ M2 を損傷させる → 振動・回転数のばらつきが増え、スコアがしきい値(平均+3σ)を 5 回連続で超えると RETURN 指令",
+            "ローバーは 40 秒後に車輪の軸受を損傷 → 速度の 2 乗で増える振動を検知して HOLD。推論場所を『エッジ』にすると通信遅延なしで判断できる",
+        ],
+        Setup = s =>
+        {
+            Base(s.World);
+            s.World.Wind.SpeedMs = 3; s.World.Wind.FromDeg = 240; s.World.Wind.Gusty = true;
+            s.Drone.Reset(new Vec3(-60, -60, 0), 0);
+            s.Drone.Mission.AddRange(
+            [
+                new(MavCmd.NavTakeoff, 0, 0, 20),
+                new(MavCmd.NavWaypoint, -60, 20, 20),
+                new(MavCmd.NavWaypoint, 20, 20, 25),
+                new(MavCmd.NavWaypoint, 20, -40, 25),
+                new(MavCmd.NavWaypoint, -40, -40, 20),
+                new(MavCmd.DoJump, 1, -1, 0),
+            ]);
+            s.Rover.Reset(new Vec3(-75, -75, 0), 0, s.World);
+            s.Rover.Waypoints.AddRange([new(-20, -75, 0), new(-20, -20, 0), new(-75, -20, 0), new(-75, -75, 0)]);
+            s.Rover.LoopWaypoints = true;
+            var aws = s.Aws;
+            aws.Enabled = true;
+            aws.SetFirehose(60, 5);
+            aws.MinTrainingRecords = 200;
+        },
+        AutoStart = s => { s.Drone.CmdMission(); s.Rover.CmdAuto(); },
+        Tick = s =>
+        {
+            if (!s.AwsAutoProgress) return;
+            var aws = s.Aws;
+            foreach (var t in aws.Things)
+            {
+                if (t.Job is null && aws.UsableRecords(t) >= aws.MinTrainingRecords)
+                {
+                    s.Log("シナリオ", Severity.Notice, $"[自動進行] {t.Name}: S3 の学習用データが {aws.UsableRecords(t)} 件 → 学習ジョブを開始");
+                    aws.StartTraining(s.Time, t);
+                }
+                if (t.Job is { Status: "Completed" } && t.Endpoint is null)
+                {
+                    s.Log("シナリオ", Severity.Notice, $"[自動進行] {t.Name}: 学習完了 → エンドポイントを作成");
+                    aws.DeployEndpoint(s.Time, t);
+                }
+            }
+            double Since(ThingState t) => t.Endpoint?.Transitions.LastOrDefault(x => x.Status == "InService")?.Time is double at ? s.Time - at : -1;
+            if (Since(aws.Drone) > 25 && s.DroneHealth.PropDamage[1] == 0)
+            {
+                s.DroneHealth.PropDamage[1] = 0.6;
+                s.Log(DroneAutopilot.Name, Severity.Notice, "[故障注入] プロペラ M2(左後)が欠けた(損傷度 0.6)");
+            }
+            if (Since(aws.Rover) > 40 && s.RoverHealth.WheelBearingDamage == 0)
+            {
+                s.RoverHealth.WheelBearingDamage = 0.8;
+                s.Log(RoverAutopilot.Name, Severity.Notice, "[故障注入] 右前輪の軸受が損傷(損傷度 0.8)");
+            }
+        },
+    };
+
+    public static readonly Scenario[] All = [DroneBasic, RoverAvoid, Coop, Failsafe, Free, AwsPredictive];
 }

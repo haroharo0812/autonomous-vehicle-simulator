@@ -14,7 +14,10 @@ public sealed class Battery(int cells, double capacityMah, double internalOhm)
     ];
     public int Cells { get; } = cells;
     public double CapacityMah { get; } = capacityMah;
-    public double InternalOhm { get; } = internalOhm;
+    private readonly double _r0 = internalOhm;
+    /// <summary>内部抵抗(劣化で増える)。</summary>
+    public double InternalOhm => _r0 * ResistanceFactor;
+    public double ResistanceFactor { get; set; } = 1;
     public double ConsumedMah { get; private set; }
     public double Current { get; private set; }
     public double Voltage { get; private set; } = cells * 4.2;

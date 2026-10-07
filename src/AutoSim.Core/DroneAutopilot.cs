@@ -64,7 +64,7 @@ public sealed class DroneAutopilot
     public void Reset(Vec3 home, double yaw)
     {
         Home = home; Body.Reset(home, yaw); Ctrl.Idle(); Est.Reset(home);
-        Mode = DroneMode.Disarmed; MissionIndex = 0; _fsLevel = 0; FailsafeReason = "";
+        Mode = DroneMode.Disarmed; MissionIndex = 0; _fsLevel = 0; FailsafeReason = ""; _jumps.Clear();
         _rcLostTime = 0; _batWarned = _gpsWarned = _gpsLostWarned = _fenceWarned = false; RcLinkLost = false;
         _yawSp = yaw; Phase = ""; ActiveTarget = null;
     }
@@ -251,10 +251,33 @@ public sealed class DroneAutopilot
             case MavCmd.NavLand:
                 StartLand("ミッション: LAND");
                 break;
+            case MavCmd.DoJump:
+                {
+                    var done = _jumps.GetValueOrDefault(MissionIndex);
+                    if (it.E < 0 || done < it.E)
+                    {
+                        _jumps[MissionIndex] = done + 1;
+                        MissionIndex = Math.Clamp((int)it.N, 0, Mission.Count - 1);
+                        BeginItem();
+                    }
+                    else Next();
+                    break;
+                }
         }
     }
 
     private void Next() { MissionIndex++; BeginItem(); }
+    private readonly Dictionary<int, int> _jumps = [];
+
+    /// <summary>クラウド(または機体上の推論)からの指令。「RTL」で帰還する。</summary>
+    public void RemoteCommand(string action, string source)
+    {
+        if (action != "RTL") { _log(Severity.Warning, $"{source}からの警告を受信(自動対応なし)"); return; }
+        if (!Armed || Mode is DroneMode.Return or DroneMode.Land) return;
+        if (Body.OnGround) { Disarm($"{source}の指令: 地上のためディスアーム"); return; }
+        FailsafeReason = $"{source}の異常検知";
+        StartReturn($"{source}の指令(異常検知)→ RETURN");
+    }
 
     /// <summary>
     /// 区間 a→b を直線追従。目標点は「区間上の最近点から前方 4m」に置き、横風で流されても線に戻る(L1/キャロット追従)。

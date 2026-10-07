@@ -56,9 +56,32 @@ public class MavlinkTests
     }
 
     [Fact]
+    public void Vibration_pymavlink_とバイト一致()
+    {
+        var f = Mavlink.BuildFrame(Mavlink.Vibration, 4, 1, 1, new Dictionary<string, object>
+        {
+            ["time_usec"] = 1000000ul, ["vibration_x"] = 12.5, ["vibration_y"] = 11.0, ["vibration_z"] = 20.25,
+            ["clipping_0"] = 0u, ["clipping_1"] = 0u, ["clipping_2"] = 3u,
+        });
+        Assert.Equal("fd1d0000040101f1000040420f000000000000004841000030410000a24100000000000000000365b8", Hex(f));
+    }
+
+    [Fact]
+    public void EscTelemetry1To4_ArduPilot方言_pymavlink_とバイト一致()
+    {
+        var f = Mavlink.BuildFrame(Mavlink.EscTelemetry1To4, 3, 1, 1, new Dictionary<string, object>
+        {
+            ["temperature"] = new byte[] { 40, 41, 42, 43 }, ["voltage"] = new ushort[] { 1500, 1500, 1499, 1498 },
+            ["current"] = new ushort[] { 350, 360, 355, 340 }, ["totalcurrent"] = new ushort[] { 100, 101, 102, 103 },
+            ["rpm"] = new ushort[] { 7000, 7100, 6900, 7050 }, ["count"] = new ushort[] { 10, 10, 10, 10 },
+        });
+        Assert.Equal("fd2c0000030101162b00dc05dc05db05da055e016801630154016400650066006700581bbc1bf41a8a1b0a000a000a000a0028292a2bcdf5", Hex(f));
+    }
+
+    [Fact]
     public void CrcExtra_pymavlink_の定義と一致()
     {
-        var expected = new Dictionary<uint, byte> { [0] = 50, [1] = 124, [24] = 24, [30] = 39, [33] = 104, [36] = 222, [42] = 28, [74] = 20, [253] = 83, [330] = 23 };
+        var expected = new Dictionary<uint, byte> { [0] = 50, [1] = 124, [24] = 24, [30] = 39, [33] = 104, [36] = 222, [42] = 28, [74] = 20, [241] = 90, [253] = 83, [330] = 23, [11030] = 144 };
         foreach (var d in Mavlink.All) Assert.Equal(expected[d.Id], d.CrcExtra);
     }
 

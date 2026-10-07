@@ -83,7 +83,19 @@ public static class Mavlink
         new("severity", FType.U8), new("text", FType.Char, 50),
     ]);
 
-    public static readonly MavMsgDef[] All = [Heartbeat, SysStatus, GpsRawInt, Attitude, GlobalPositionInt, ServoOutputRaw, MissionCurrent, VfrHud, ObstacleDistance, StatusText];
+    public static readonly MavMsgDef Vibration = new(241, "VIBRATION", 90,
+    [
+        new("time_usec", FType.U64), new("vibration_x", FType.F32), new("vibration_y", FType.F32), new("vibration_z", FType.F32),
+        new("clipping_0", FType.U32), new("clipping_1", FType.U32), new("clipping_2", FType.U32),
+    ]);
+    /// <summary>ArduPilot 方言(ardupilotmega.xml)の ESC テレメトリ。電圧 cV・電流 cA・消費 mAh・回転数 rpm・温度 ℃。</summary>
+    public static readonly MavMsgDef EscTelemetry1To4 = new(11030, "ESC_TELEMETRY_1_TO_4", 144,
+    [
+        new("voltage", FType.U16, 4), new("current", FType.U16, 4), new("totalcurrent", FType.U16, 4),
+        new("rpm", FType.U16, 4), new("count", FType.U16, 4), new("temperature", FType.U8, 4),
+    ]);
+
+    public static readonly MavMsgDef[] All = [Heartbeat, SysStatus, GpsRawInt, Attitude, GlobalPositionInt, ServoOutputRaw, MissionCurrent, VfrHud, Vibration, ObstacleDistance, StatusText, EscTelemetry1To4];
 
     /// <summary>CRC-16/MCRF4XX(X.25 と同じ多項式 0x1021 反転、初期値 0xFFFF)。MAVLink の crc_accumulate と同じ手順。</summary>
     public static ushort CrcAccumulate(byte b, ushort crc)

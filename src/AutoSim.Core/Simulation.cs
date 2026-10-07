@@ -41,6 +41,11 @@ public sealed class Simulation
     public List<Vec3> RoverTrail { get; } = [];
     public Dictionary<string, Series> Hist { get; } = [];
     public event Action<SimEvent>? EventLogged;
+    public DroneHealth DroneHealth { get; private set; } = null!;
+    public RoverHealth RoverHealth { get; private set; } = null!;
+    public AwsCloud Aws { get; private set; } = null!;
+    /// <summary>シナリオ⑥の自動進行(学習 → 配備 → 故障注入)を行うか。false なら AWS タブのボタンで手動操作。</summary>
+    public bool AwsAutoProgress { get; set; } = true;
     /// <summary>開始要求(GPS 収束前なら収束を待ってからシナリオの自動操作を実行する)。</summary>
     public bool StartPending { get; private set; }
     public bool Started { get; private set; }
@@ -58,6 +63,8 @@ public sealed class Simulation
         "drone.alt", "drone.alt_est", "drone.alt_sp", "drone.roll", "drone.roll_sp", "drone.pitch", "drone.pitch_sp",
         "drone.speed", "drone.vel_sp", "drone.est_err", "drone.est_std", "drone.batt", "drone.thr",
         "rover.speed", "rover.speed_sp", "rover.xte", "rover.steer", "rover.batt", "rover.curv",
+        "drone.vibe_x", "drone.vibe_y", "drone.vibe_z", "drone.mtemp_max", "drone.rpm_spread",
+        "rover.vibe_z", "rover.mtemp", "aws.drone.score", "aws.drone.thr", "aws.rover.score", "aws.rover.thr",
     ];
 
     public Simulation(Scenario scenario, int seed = 1)
@@ -77,6 +84,19 @@ public sealed class Simulation
         World = new World(Seed);
         Drone = new DroneAutopilot(Seed, (s, m) => Log(DroneAutopilot.Name, s, m));
         Rover = new RoverAutopilot(Seed, World.HalfSize, (s, m) => Log(RoverAutopilot.Name, s, m));
+        DroneHealth = new DroneHealth(Seed + 300);
+        RoverHealth = new RoverHealth(Seed + 301);
+        Aws = new AwsCloud(Seed, (who, s, m) => Log(who, s, m))
+        {
+            FaultTruth = t => t.Vehicle == "drone"
+                ? DroneHealth.PropDamage.Any(x => x > 0.15) || DroneHealth.BearingWear.Any(x => x > 0.3)
+                : RoverHealth.WheelBearingDamage > 0.3 || RoverHealth.CoolingBlocked > 0.5,
+            CommandHandler = (t, action) =>
+            {
+                var src = Aws!.Location == InferenceLocation.Edge ? "機体上の推論(Greengrass)" : "クラウド(SageMaker)";
+                if (t.Vehicle == "drone") Drone.RemoteCommand(action, src); else Rover.RemoteCommand(action, src);
+            },
+        };
         Time = 0; _acc = 0; Events.Clear(); Frames.Clear(); FrameTotal = 0; FrameBytes = 0;
         Shared.Clear(); _seenByDrone.Clear(); DroneTrail.Clear(); RoverTrail.Clear(); _timers.Clear();
         foreach (var s in Hist.Values) s.Clear();
@@ -121,6 +141,13 @@ public sealed class Simulation
         World.Wind.Update(Dt);
         Drone.Step(Time, Dt, World);
         Rover.Step(Time, Dt, World);
+        for (int i = 0; i < 4; i++) Drone.Body.ThrustFactor[i] = DroneHealth.ThrustFactor(i);
+        Drone.Battery.ResistanceFactor = 1 + DroneHealth.BatteryAging;
+        DroneHealth.Update(Dt, Drone.Body, Drone.Battery, World.Wind.Gust, Drone.Armed);
+        // 振動が大きいと IMU の加速度に雑音が乗り、位置推定が悪化する(実機でも振動対策が重要な理由)
+        Drone.Imu.NoiseSigma = 0.25 + 0.02 * Math.Max(DroneHealth.Vibe.X, DroneHealth.Vibe.Y);
+        RoverHealth.Update(Dt, Rover.Body);
+        Aws.Step(Time, Dt, this);
         if (StartPending && Time > 1.5)
         {
             StartPending = false; Started = true;
@@ -211,6 +238,26 @@ public sealed class Simulation
             Emit(_txDrone.Send(Time, Mavlink.ServoOutputRaw, new() { ["time_usec"] = (uint)(Time * 1e6), ["servo1_raw"] = Pwm(b.MotorOut[0], d.Armed), ["servo2_raw"] = Pwm(b.MotorOut[1], d.Armed), ["servo3_raw"] = Pwm(b.MotorOut[2], d.Armed), ["servo4_raw"] = Pwm(b.MotorOut[3], d.Armed), ["port"] = (byte)0 }));
         if (Due("d.mis", 1) && d.Mode == DroneMode.Mission)
             Emit(_txDrone.Send(Time, Mavlink.MissionCurrent, new() { ["seq"] = (ushort)d.MissionIndex }));
+        if (Due("d.vib", 2))
+        {
+            var vh = DroneHealth;
+            Emit(_txDrone.Send(Time, Mavlink.Vibration, new() { ["time_usec"] = (ulong)(Time * 1e6), ["vibration_x"] = vh.Vibe.X, ["vibration_y"] = vh.Vibe.Y, ["vibration_z"] = vh.Vibe.Z, ["clipping_0"] = vh.Clip[0], ["clipping_1"] = vh.Clip[1], ["clipping_2"] = vh.Clip[2] }));
+            var rv = RoverHealth.Vibe;
+            Emit(_txRover.Send(Time, Mavlink.Vibration, new() { ["time_usec"] = (ulong)(Time * 1e6), ["vibration_x"] = rv.X, ["vibration_y"] = rv.Y, ["vibration_z"] = rv.Z }));
+        }
+        if (Due("d.esc", 2))
+        {
+            var eh = DroneHealth;
+            Emit(_txDrone.Send(Time, Mavlink.EscTelemetry1To4, new()
+            {
+                ["voltage"] = eh.EscVoltage.Select(v => (ushort)Math.Round(v * 100)).ToArray(),
+                ["current"] = eh.Current.Select(v => (ushort)Math.Round(v * 100)).ToArray(),
+                ["totalcurrent"] = Enumerable.Repeat((ushort)Math.Round(d.Battery.ConsumedMah / 4), 4).ToArray(),
+                ["rpm"] = eh.Rpm.Select(v => (ushort)Math.Min(65535, Math.Round(v))).ToArray(),
+                ["count"] = Enumerable.Repeat((ushort)(FrameTotal & 0xFFFF), 4).ToArray(),
+                ["temperature"] = eh.TempC.Select(v => (byte)Math.Clamp(Math.Round(v), 0, 255)).ToArray(),
+            }));
+        }
         if (Due("r.obs", 2) && r.Lidar.Scan.Length == 72)
         {
             // OBSTACLE_DISTANCE は機首基準・時計回りで 72 本(5°刻み)。未検出は max_distance+1(cm)
@@ -281,6 +328,11 @@ public sealed class Simulation
             H("drone.batt", d.Battery.Remaining * 100); H("drone.thr", d.Armed ? c.Collective * 100 : 0);
             H("rover.speed", r.Body.Speed); H("rover.speed_sp", r.SpeedSp); H("rover.xte", r.CrossTrack);
             H("rover.steer", MathUtil.Deg(r.Body.Steer)); H("rover.batt", r.Battery.Remaining * 100); H("rover.curv", r.Curvature);
+            var dh = DroneHealth; var rh = RoverHealth;
+            H("drone.vibe_x", dh.Vibe.X); H("drone.vibe_y", dh.Vibe.Y); H("drone.vibe_z", dh.Vibe.Z);
+            H("drone.mtemp_max", dh.TempC.Max()); H("drone.rpm_spread", dh.RpmSpread * 100);
+            H("rover.vibe_z", rh.Vibe.Z); H("rover.mtemp", rh.MotorTempC);
+            HScore("aws.drone", Aws.Drone); HScore("aws.rover", Aws.Rover);
         }
         _trailTimer += Dt;
         if (_trailTimer >= 0.25)
@@ -291,5 +343,11 @@ public sealed class Simulation
         }
     }
     private void H(string k, double v) => Hist[k].Add(Time, v);
+    private void HScore(string k, ThingState t)
+    {
+        var m = Aws.Location == InferenceLocation.Edge ? t.Edge?.Model : t.Endpoint?.Model;
+        if (m is null || double.IsNaN(t.LastScore) || Time - t.LastScoreTime > 2.5) return;
+        H(k + ".score", t.LastScore); H(k + ".thr", m.Forest.Threshold);
+    }
     private static void AddTrail(List<Vec3> l, Vec3 p) { l.Add(p); if (l.Count > 3000) l.RemoveRange(0, 500); }
 }

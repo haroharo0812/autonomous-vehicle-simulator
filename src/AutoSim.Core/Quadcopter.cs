@@ -48,6 +48,8 @@ public sealed class Quadcopter
     public double[] MotorCmd { get; } = new double[4];
     public double[] MotorOut { get; } = new double[4];
     public bool[] MotorFailed { get; } = new bool[4];
+    /// <summary>推力効率(プロペラ損傷などで 1 未満になる)。</summary>
+    public double[] ThrustFactor { get; } = [1, 1, 1, 1];
     public Vec3 AccNed { get; private set; }
     public bool OnGround { get; private set; } = true;
     public bool Crashed { get; private set; }
@@ -73,7 +75,7 @@ public sealed class Quadcopter
             MotorOut[i] = MathUtil.Lag(MotorOut[i], target, P.MotorTau, dt);
             // 推力は回転数²に比例し、ESC のスロットル指令は概ね回転数に比例 → 推力 ∝ u² が実機に近いが、
             // ここでは PX4 の THR_MDL_FAC=0 相当(推力 ∝ 指令)として線形で扱う。
-            var t = MotorOut[i] * P.MaxThrust;
+            var t = MotorOut[i] * P.MaxThrust * ThrustFactor[i];
             thrust += t;
             tx += -QuadXLayout.Y(i, P.ArmLength) * t;
             ty += QuadXLayout.X(i, P.ArmLength) * t;

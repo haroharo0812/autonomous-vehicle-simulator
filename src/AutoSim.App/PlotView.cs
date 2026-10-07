@@ -83,7 +83,7 @@ public sealed class PlotView : Control
             g.DrawLine(gp, x, r.Top, x, r.Bottom);
             g.DrawString($"{t:F0}s", F, Brushes.Gray, x - 10, r.Bottom - 15);
         }
-        g.DrawString($"{p.Title} [{p.Unit}]", FB, Brushes.Black, r.Left + 4, r.Top + 2);
+        g.DrawString(p.Unit == "" ? p.Title : $"{p.Title} [{p.Unit}]", FB, Brushes.Black, r.Left + 4, r.Top + 2);
         float lx = r.Right - 6;
         foreach (var l in p.Lines.Reverse())
         {

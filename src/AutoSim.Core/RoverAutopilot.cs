@@ -30,6 +30,18 @@ public sealed class RoverAutopilot
 
     // --- 調整値 ---
     public double CruiseSpeed { get; set; } = 3.0;
+    /// <summary>最後の WP の後に WP1 へ戻って巡回を続ける。</summary>
+    public bool LoopWaypoints { get; set; }
+
+    /// <summary>クラウド(または機体上の推論)からの指令。「HOLD」で停止する。</summary>
+    public void RemoteCommand(string action, string source)
+    {
+        if (action != "HOLD") { _log(Severity.Warning, $"{source}からの警告を受信(自動対応なし)"); return; }
+        if (Mode is not (RoverMode.Auto or RoverMode.Rtl)) return;
+        FailsafeReason = $"{source}の異常検知";
+        Mode = RoverMode.Hold;
+        _log(Severity.Critical, $"{source}の指令(異常検知)→ HOLD(点検のため停止)");
+    }
     public double WpRadius { get; set; } = 1.5;
     /// <summary>Pure Pursuit の前方注視距離 Ld = Gain·v + Min(Coulter 1992 の lookahead)。</summary>
     public double LookaheadGain { get; set; } = 0.6;
@@ -202,6 +214,7 @@ public sealed class RoverAutopilot
             if (Mode == RoverMode.Rtl) { Mode = RoverMode.Hold; _log(Severity.Info, "RTL 完了: ホームに到着 → HOLD"); return; }
             _log(Severity.Info, $"WP{WpIndex + 1} 到達");
             WpIndex++;
+            if (WpIndex >= Waypoints.Count && LoopWaypoints) { WpIndex = 0; _log(Severity.Info, "巡回: WP1 へ戻る"); }
             if (WpIndex >= Waypoints.Count) { Mode = RoverMode.Hold; _log(Severity.Info, "ミッション完了 → HOLD"); return; }
             Replan($"WP{WpIndex + 1} へ");
             if (Mode != RoverMode.Auto) return;

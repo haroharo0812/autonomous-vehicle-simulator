@@ -329,9 +329,166 @@ public static class GuideContent
           ・ドローンは障害物回避をしない(高さで避ける前提。ミッションを建物より高く設定)
           ・通信(RC・テレメトリ)は届くか届かないかの 2 値。MAVLink は生成して表示するだけで送受信はしない
           ・ゲインの数値は本シミュレーターの機体向けで、PX4 / ArduPilot のパラメーター値とは単位が異なる
+          ・AWS 連携は実サービスに接続しない。通信遅延・Lambda の起動時間・学習やエンドポイント作成の所要時間は短縮した仮定値
+          ・故障(プロペラ損傷・軸受劣化など)が振動・温度・電流へ与える影響の大きさは、物理的な傾向に沿った仮定のモデル
         """),
 
-        new("出典", "出典一覧(確認日 2026-10-06)", """
+        new("AWS連携", "AWS 連携の全体像(シナリオ⑥)", """
+        ■ 流れ
+          ① 機体の状態監視センサー(ESC テレメトリ・振動・温度)→ 1 秒ごとに JSON にまとめて MQTT で送信
+          ② AWS IoT Core(MQTT ブローカー)→ ルールエンジン(SQL で加工)
+          ③ アクション 1: Amazon Data Firehose → Amazon S3(データレイク。バッファ間隔ごとに一括配信)
+          ④ S3 の正常データで SageMaker AI の学習ジョブ(組み込み Random Cut Forest)→ モデル → リアルタイム推論エンドポイント
+          ⑤ アクション 2: AWS Lambda → InvokeEndpoint でスコア取得 → しきい値を連続 N 回超えたら指令トピックへ Publish
+          ⑥ 機体が指令を受信 → ドローンは RETURN、ローバーは HOLD。結果を応答トピックと Device Shadow へ報告
+          ⑦ 推論場所を『エッジ』にすると、Greengrass V2 で機体上に配備したモデルが通信を介さずに判断する
+
+        ■ シミュレーションの範囲
+          実際の AWS には接続しません。トピック規約・クォータ・API の入出力形式・状態遷移は公式ドキュメントに合わせ、
+          通信遅延・学習時間・エンドポイント作成時間などは学習用に短縮した仮定値です(実環境では学習やエンドポイント作成に数分以上かかる)。
+          Random Cut Forest は論文と SageMaker の説明どおりの手順で実際に計算しているので、スコアは本物の判定結果です。
+
+        ■ 操作
+          AWS連携タブ上部: 有効化・送信方式(MQTT / Basic Ingest)・推論場所・異常時の方針・連続回数・LTE 遅延・圏外・故障注入
+          下のタブ: 構成図 / センサー / MQTT ログ / ルール・S3 / 学習・推論 / デバイスシャドウ
+          シナリオ⑥は「自動進行」がオンだと、データが貯まり次第 学習 → エンドポイント作成 → 故障注入 まで自動で進みます。
+        """),
+
+        new("AWS連携", "状態監視センサーと特徴量", """
+        ■ ドローン(ESC テレメトリ)
+          回転数・電流・温度・電圧をモーターごとに計測。MAVLink では ArduPilot 方言の ESC_TELEMETRY_1_TO_4(電圧 cV・電流 cA・温度 ℃)で送られ、
+          温度は 1℃ 単位の整数です。本シミュレーターも 1℃ に丸めて報告します。
+          回転数 ≒ KV(920rpm/V)× 電池電圧 × スロットル × 負荷係数。ホバリングで約 5,000rpm。
+        ■ 振動
+          ArduPilot の VIBE ログと同じく「加速度計出力の標準偏差(m/s²)」。公式の目安は 30 未満が概ね許容、30 超は問題の可能性、60 超はほぼ確実に支障。
+          加速度計が上限(16G)に張り付いた回数がクリッピング。MAVLink の VIBRATION(241)で送られます。
+          振動が大きいと IMU の雑音が増えて位置推定が悪くなる(本シミュレーターでも推定器の入力雑音に反映)。
+        ■ 故障のモデル(本シミュレーターの仮定)
+          プロペラ損傷 … 推力が最大 30% 低下。アンバランスの遠心力は回転数の 2 乗に比例し、回転 1 次の振動になる。制御が推力不足を回転数で補う
+          軸受劣化 … 機械損失で電流と温度が上がる・高周波振動が少し増える
+          ローバー車輪軸受 … 速度の 2 乗に比例する上下振動 / 冷却不良 … 放熱が悪化して温度上昇
+        ■ 特徴量(機械学習への入力)
+          ドローン 6 次元: 振動 X/Y/Z・回転数のばらつき(最大−最小)/平均・温度のばらつき(最大−平均)・平均スロットル
+          ローバー 4 次元: 振動 Z・速度・モーター温度上昇・ESC 電流
+          瞬時値ではなく 1 秒窓の平均にしているのは、旋回中の一瞬の偏りで誤報を出さないため。
+        ■ 学習データの選び方
+          ・停止中のデータは分布が別物なので除く(動作中のみ)
+          ・暖機中(アーム後 90 秒)は温度が上がり続けるので除く。除かないと、学習後に温度が落ち着いた値が「範囲外」に見えて誤報が続く
+        """),
+
+        new("AWS連携", "AWS IoT Core と MQTT", """
+        ■ トピック設計(AWS ホワイトペーパー「Designing MQTT Topics for AWS IoT Core」の推奨)
+          テレメトリ: dt/<アプリ>/<コンテキスト>/<モノの名前>/<種別>   例 dt/autosim/field-a/autosim-drone-01/health
+          コマンド:   cmd/<アプリ>/<コンテキスト>/<宛先>/<種別>        例 cmd/autosim/field-a/autosim-drone-01/alert
+          ・dt と cmd を先頭で分ける / 一般 → 具体の順 / 小文字・数字・ハイフン / 先頭にスラッシュを付けない / モノの名前を含める
+          ・コマンドのペイロードには session-id と応答トピック(res-topic)を入れる
+        ■ 主なクォータ(AWS 全般リファレンス「AWS IoT Core endpoints and quotas」)
+          ペイロード 128KB / トピック 256 バイト・スラッシュ 7 個まで / 1 接続あたり PUBLISH 毎秒 100 件・512KB/s /
+          クライアント ID ごとの接続要求 毎秒 1 回 / 1 接続あたり購読 50 / キープアライブ 30〜1,200 秒 / 未応答の QoS1 は 100 件まで
+          本シミュレーターは送信前にトピックとサイズを検証し、圏外から復帰したときの再送も毎秒 100 件以内に抑えます。
+        ■ QoS
+          AWS IoT Core は QoS 0 と 1 をサポート(本シミュレーターは QoS 1: PUBACK が来なければ再送)。
+        ■ Basic Ingest
+          予約トピック $aws/rules/<ルール名>/... に送ると、ブローカーを通らず直接ルールが動く。
+          購読者がバックエンドだけならこちらが安い(メッセージ料金がかからない)。ただし他のデバイスは購読できない。
+        ■ Device Shadow
+          $aws/things/<モノ>/shadow/update 等の予約トピックで、desired(望む状態)と reported(報告状態)を保持。
+          差分は /update/delta で機体へ通知。version は更新ごとに増える。圏外の機体にも「次に接続したら反映」を残せる。
+        ■ 認証
+          機体ごとの X.509 証明書による TLS 相互認証(ポート 8883)。証明書に付けた IoT ポリシーで、publish/subscribe できるトピックを絞る。
+        """),
+
+        new("AWS連携", "ルールエンジン・Firehose・S3", """
+        ■ AWS IoT SQL
+          SELECT 項目 FROM 'トピックフィルター' WHERE 条件。topic(n) は 1 始まりでトピックの n 階層目、timestamp() は受信時刻(ms)。
+          既定のルール: SELECT *, topic(4) AS thing_from_topic, timestamp() AS ingest_ts FROM 'dt/autosim/+/+/health'
+          ルール・S3 タブで SQL を書き換えられます(例: WHERE vibe.x > 30 を付けると、振動が大きいときだけ保存・推論)。
+          本シミュレーターの SQL は主要な構文のサブセット(CASE・入れ子クエリ・外部関数などは非対応)。
+        ■ アクション
+          Firehose・Kinesis・Lambda・S3・DynamoDB・Timestream・SiteWise・Republish など。
+          SageMaker を直接呼ぶアクションは無いため、Lambda から InvokeEndpoint を呼ぶ構成が一般的です。
+        ■ Amazon Data Firehose(BufferingHints)
+          バッファ間隔 0〜900 秒(既定 300)・サイズ 1〜128 MiB(既定 5)。先に満たした条件で S3 へ配信。
+          つまり「送った直後には S3 にない」。シナリオ⑥は学習を早めるため 60 秒にしています。
+          S3 のキーは既定で UTC の YYYY/MM/dd/HH/ プレフィックス + 「ストリーム名-版-日時-ランダム文字列」。
+        """),
+
+        new("AWS連携", "SageMaker の Random Cut Forest", """
+        ■ アルゴリズム(Guha ほか, ICML 2016 / SageMaker 公式「How RCF Works」)
+          1. 学習データからリザーバサンプリングで点を抜き出し、木の数に等分
+          2. 各木: バウンディングボックスを作り、幅(ばらつき)の大きい次元ほど選ばれやすい確率で次元を選び、その範囲内の一様な位置で切る
+             → 1 点ずつに分かれるまで繰り返す
+          3. 推論: 新しい点を各木に(一時的に)挿入したときの「木の複雑さの変化」。孤立しやすい点ほど浅い所で切り離される = スコアが高い
+          4. 全木の平均がスコア。公式の目安は「平均から 3 標準偏差を超えたら異常」
+        ■ ハイパーパラメーター(公式の範囲と既定値)
+          feature_dim(必須 1〜10000)/ num_trees 50〜1000(既定 100)/ num_samples_per_tree 1〜2048(既定 256)
+          num_samples_per_tree の逆数 ≒ 想定する異常の割合(256 なら約 0.4%)
+        ■ 本シミュレーターでの工夫
+          ・特徴量は学習データの平均と標準偏差で標準化(単位の違う量の幅をそろえる。RCF は幅で次元を選ぶため重要)
+          ・しきい値の平均と σ は、木の構築に使わなかった 2 割のデータで求める(木に入った点は自分自身が深く沈みスコアが過小になる)
+          ・スコアの絶対値のスケールは実装依存で SageMaker の出力値とは一致しない
+        ■ 入出力(application/json)
+          リクエスト {"instances":[{"features":[...]}]} → レスポンス {"scores":[{"score":0.25}]}
+          InvokeEndpoint: POST /endpoints/<名前>/invocations。本文は最大 6MB、モデルは 60 秒以内に応答する必要がある。
+        ■ 学習ジョブの状態(DescribeTrainingJob)
+          TrainingJobStatus: InProgress → Completed / SecondaryStatus: Starting → Downloading → Training → Uploading → Completed
+          推奨インスタンス(公式): 学習は ml.m4 / ml.c4 / ml.c5 系、推論は ml.c5.xl。GPU は使わない。
+        """),
+
+        new("AWS連携", "クラウド推論とエッジ推論", """
+        ■ クラウド(SageMaker エンドポイント + Lambda)
+          ・モデルの更新が簡単、複数台のデータをまとめて見られる
+          ・判断までに「機体 → IoT Core → ルール → Lambda → エンドポイント → IoT Core → 機体」の往復が入る
+            (本シミュレーターの直近の検知遅延は構成図・学習推論タブに表示)
+          ・圏外では指令が届かない(テスト: クラウド推論は圏外だと帰還しない)
+        ■ エッジ(AWS IoT Greengrass V2)
+          ・学習済みモデルをコンポーネントとして機体のコンパニオンコンピューターへ配備し、機体上で推論
+          ・通信遅延なし・圏外でも判断できる。結果はつながっていればクラウドへ報告
+          ・配備(コンポーネントの取得)にはクラウド接続が必要
+          ・AWS が用意する ML コンポーネントは DLR / TensorFlow Lite の画像分類・物体検出のサンプル。独自モデルはそのレシピを雛形に作る
+        ■ 選び方の目安
+          安全に直結する判断(墜落・衝突の回避)は機体上、傾向分析や再学習はクラウド、という分担が一般的です。
+        """),
+
+        new("AWS連携", "誤報・見逃し・再学習", """
+        ■ 評価指標(学習・推論タブ)
+          TP 故障を異常と判定 / FP 正常なのに異常(誤報)/ TN 正常を正常 / FN 故障を見逃し
+          適合率 = TP/(TP+FP)、再現率 = TP/(TP+FN)、誤報率 = FP/(FP+TN)
+          ※ 実機では正解が分からないので、この評価はシミュレーターだからこそ見られるもの
+        ■ 3σ でも誤報はゼロにならない
+          スコアの分布は正規分布ではなく右に裾が長いので、平均+3σ を超える正常データは 0.13% ではなく数 % ある。
+          そこで「連続 N 回(既定 5 回)超えたら異常」のデバウンスを入れている。N を増やすと誤報は減るが検知は遅れる。
+        ■ 学習していない運用状態
+          例: 電池切れ間際の帰還・降下は巡回中にはほぼ起きない飛び方なので、学習データに含まれず誤報の原因になる。
+          対策: 多様な状態のデータを集めて再学習する(学習ジョブ開始 → エンドポイント作成で新しい版に更新)。
+        ■ コンセプトドリフト
+          季節(気温)・機体の個体差・部品交換で「正常」の分布が変わる。定期的な再学習と、しきい値の見直しが必要。
+        """),
+
+        new("AWS連携", "使わなかったサービス(提供終了の確認)", """
+        予知保全向けの専用サービスがいくつかありましたが、2026-10-07 時点で終了済み・終了予定のため、本シミュレーターでは使っていません。
+          AWS IoT Analytics … 2025-12-15 にサポート終了(新規受付は 2024-07-24 で停止)
+          AWS IoT Events … 2026-05-20 にサポート終了(新規受付は 2025-05-20 で停止)
+          Amazon Lookout for Equipment … 2026-10-07 にサポート終了(機器のセンサー異常検知の専用サービス)
+          Amazon SageMaker Edge Manager … 2024-04-26 に提供終了と報じられている(エッジへのモデル配備は Greengrass V2 + ONNX 等へ)
+            ※ Edge Manager は公式の終了告知ページを直接は確認できておらず、解説記事による。Greengrass のドキュメントには現在もコンポーネントが掲載されている
+        そのため、構成は「IoT Core + Firehose + S3 + SageMaker(組み込み RCF)+ Lambda + Greengrass」という汎用サービスの組み合わせにしています。
+        """),
+
+        new("AWS連携", "料金の考え方", """
+        ■ AWS IoT Core(公式料金ページの例示単価)
+          メッセージ: 100 万件あたり 1.00 USD(欧州(アイルランド)の例)。5KB 単位で計量 → 5KB を超える JSON は 2 件分以上になる
+          ルールエンジン: ルール起動・アクション実行それぞれ 100 万件あたり 0.15 USD(カナダ(中部)の例)
+          接続: 100 万分あたり 0.08 USD(欧州(アイルランド)の例)
+          Basic Ingest で送ったメッセージにはメッセージ料金がかからない(ルール・アクション側の扱いは料金ページで確認。本シミュレーターの概算では計上している)
+          ※ 東京リージョンの単価は料金ページで確認してください(本シミュレーターの概算は例示単価で計算)
+        ■ それ以外
+          SageMaker のエンドポイントはインスタンスの稼働時間で課金(使わない時間も課金されるので、検証後は削除する)、
+          学習ジョブは学習時間、Firehose はデータ量、S3 は保存量とリクエスト、Lambda は実行回数と時間で課金。
+          本シミュレーターではこれらの金額は計算していません(単価を未確認のため)。
+        """),
+
+        new("出典", "出典一覧(確認日 2026-10-06 / AWS は 2026-10-07)", """
         PX4
           Controller Diagrams                  https://docs.px4.io/main/en/flight_stack/controller_diagrams.html
           Multicopter PID Tuning Guide         https://docs.px4.io/main/en/config_mc/pid_tuning_guide_multicopter.html
@@ -355,6 +512,27 @@ public static class GuideContent
         論文
           R. C. Coulter, Implementation of the Pure Pursuit Path Tracking Algorithm, CMU-RI-TR-92-01, 1992
                                                https://publications.ri.cmu.edu/implementation-of-the-pure-pursuit-path-tracking-algorithm/
+        AWS(IoT・機械学習)
+          AWS IoT Core endpoints and quotas     https://docs.aws.amazon.com/general/latest/gr/iot-core.html
+          Designing MQTT Topics(ホワイトペーパー) https://docs.aws.amazon.com/whitepapers/latest/designing-mqtt-topics-aws-iot-core/mqtt-design-best-practices.html
+          AWS IoT SQL reference                 https://docs.aws.amazon.com/iot/latest/developerguide/iot-sql-reference.html
+          AWS IoT rule actions                  https://docs.aws.amazon.com/iot/latest/developerguide/iot-rule-actions.html
+          AWS IoT reserved topics(Shadow 等)  https://docs.aws.amazon.com/iot/latest/developerguide/reserved-topics.html
+          Firehose BufferingHints               https://docs.aws.amazon.com/firehose/latest/APIReference/API_BufferingHints.html
+          SageMaker Random Cut Forest           https://docs.aws.amazon.com/sagemaker/latest/dg/randomcutforest.html
+          How RCF Works                         https://docs.aws.amazon.com/sagemaker/latest/dg/rcf_how-it-works.html
+          RCF Hyperparameters                   https://docs.aws.amazon.com/sagemaker/latest/dg/rcf_hyperparameters.html
+          RCF Response Formats                  https://docs.aws.amazon.com/sagemaker/latest/dg/rcf-in-formats.html
+          InvokeEndpoint                        https://docs.aws.amazon.com/sagemaker/latest/APIReference/API_runtime_InvokeEndpoint.html
+          DescribeTrainingJob                   https://docs.aws.amazon.com/sagemaker/latest/APIReference/API_DescribeTrainingJob.html
+          Greengrass V2 ML components           https://docs.aws.amazon.com/greengrass/v2/developerguide/machine-learning-components.html
+          AWS IoT Events end of support         https://docs.aws.amazon.com/iotevents/latest/developerguide/iotevents-end-of-support.html
+          AWS IoT Analytics end of support      https://docs.aws.amazon.com/iotanalytics/latest/userguide/iotanalytics-end-of-support.html
+          Amazon Lookout for Equipment          https://docs.aws.amazon.com/lookout-for-equipment/latest/ug/what-is.html
+          AWS IoT Core pricing                  https://aws.amazon.com/iot-core/pricing/
+          ArduPilot Measuring Vibration         https://ardupilot.org/copter/docs/common-measuring-vibration.html
+          S. Guha et al., Robust Random Cut Forest Based Anomaly Detection on Streams, ICML 2016
+          pymavlink 2.4.50 ardupilotmega 方言(ESC_TELEMETRY_1_TO_4 の定義・CRC_EXTRA の突合に使用)
         日本の法規制
           国土交通省 無人航空機の飛行ルール   https://www.mlit.go.jp/koku/koku_fr10_000041.html
           総務省 ドローン等に用いられる無線設備 https://www.tele.soumu.go.jp/j/sys/others/drone/

@@ -69,6 +69,8 @@ public sealed class WindModel
     public double FromDeg { get; set; } = 270;
     public bool Gusty { get; set; }
     public Vec3 Current { get; private set; }
+    /// <summary>突風成分(平均風からのずれ)。</summary>
+    public Vec3 Gust => _gust;
     public WindModel(int seed) => _noise = new Noise(seed);
 
     public void Update(double dt)

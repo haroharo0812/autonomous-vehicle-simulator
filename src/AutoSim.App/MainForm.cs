@@ -11,6 +11,7 @@ public sealed class MainForm : Form
     private readonly InstrumentPanel _inst = new() { Dock = DockStyle.Fill };
     private readonly PlotView _plot = new() { Dock = DockStyle.Fill };
     private readonly BlockDiagramView _block = new() { Dock = DockStyle.Fill };
+    private readonly AwsPanel _aws = new();
     private readonly TabControl _tabs = new() { Dock = DockStyle.Fill };
     private readonly ListView _log = new() { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, HeaderStyle = ColumnHeaderStyle.Nonclickable };
     private readonly ListView _mav = new() { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, VirtualMode = true, MultiSelect = false };
@@ -161,6 +162,7 @@ public sealed class MainForm : Form
         _tabs.TabPages.Add(tp);
         var tb = new TabPage("制御ブロック図"); tb.Controls.Add(_block); _tabs.TabPages.Add(tb);
         _tabs.TabPages.Add(BuildMavTab());
+        var tw = new TabPage("AWS連携"); tw.Controls.Add(_aws); _tabs.TabPages.Add(tw);
         _tabs.TabPages.Add(BuildGuideTab());
         _tabs.SelectedIndexChanged += (_, _) => RefreshTab(true);
 
@@ -420,6 +422,7 @@ public sealed class MainForm : Form
     private void AttachSim()
     {
         _map.Sim = _inst.Sim = _plot.Sim = _block.Sim = _sim;
+        _aws.Attach(_sim);
         _log.Items.Clear(); _logCount = 0;
         _sim.EventLogged += OnEvent;
         foreach (var e in _sim.Events) AddLog(e);
@@ -552,6 +555,7 @@ public sealed class MainForm : Form
             case "計器": _inst.Invalidate(); break;
             case "グラフ": if (force || _slowTick % 2 == 0) _plot.Invalidate(); break;
             case "制御ブロック図": if (force || _slowTick % 3 == 0) _block.Invalidate(); break;
+            case "AWS連携": _aws.RefreshView(force); break;
             case "MAVLink":
                 if (!_mavPause.Checked && (force || _slowTick % 6 == 0))
                 {
@@ -605,6 +609,20 @@ public sealed class MainForm : Form
         Run(Scenarios.Coop, 60, "MAVLink", "08_MAVLink_フレーム解析.png");
         Run(Scenarios.Failsafe, 40, "操作", "09_フェイルセーフ_ジオフェンス.png");
         Run(Scenarios.Failsafe, 64, "グラフ", "10_GPS喪失_推定破綻.png", f => f._fence.Checked = false, 2, f => f._gpsDrone.SelectedIndex = 2);
+        void AwsShot(double sec, string inner, string file)
+        {
+            Run(Scenarios.AwsPredictive, sec, "AWS連携", file, f => f._aws.SelectInner(inner));
+            _aws.SelectInner(inner); _aws.RefreshView(true); if (inner == "MQTT ログ") { _aws.SetMqttFilter(4); _aws.RefreshView(true); _aws.SelectMqttRow(3); } Application.DoEvents(); Refresh();
+            using var bmp = new Bitmap(Width, Height);
+            DrawToBitmap(bmp, new Rectangle(0, 0, Width, Height));
+            bmp.Save(Path.Combine(dir, file), System.Drawing.Imaging.ImageFormat.Png);
+        }
+        AwsShot(200, "構成図", "12_AWS_構成図_データ収集中.png");
+        AwsShot(375, "構成図", "13_AWS_構成図_異常検知.png");
+        AwsShot(375, "センサー", "14_AWS_センサーと異常スコア.png");
+        AwsShot(363, "MQTT ログ", "15_AWS_MQTTログ.png");
+        AwsShot(375, "学習・推論", "16_AWS_学習と推論.png");
+        AwsShot(375, "ルール・S3", "17_AWS_ルールとS3.png");
         LoadScenario(Scenarios.DroneBasic);
         _tabs.SelectedTab = _tabs.TabPages.Cast<TabPage>().First(p => p.Text == "解説");
         _guideTree.SelectedNode = _guideTree.Nodes.Cast<TreeNode>().SelectMany(n => n.Nodes.Cast<TreeNode>()).First(n => n.Text.StartsWith("Pure"));
