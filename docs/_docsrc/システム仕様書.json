@@ -1,0 +1,3785 @@
+{
+ "system": "ラジコンカー × ドローン 自動制御シミュレーター",
+ "doc": "システム仕様書",
+ "subtitle": "ドローンとラジコンカーの自動制御・協調・MAVLink・AWS 機械学習連携を 1 つのシミュレーションで動かして学ぶ Windows Forms アプリ",
+ "out": "../システム仕様書.pdf",
+ "cover": [
+  [
+   "版数",
+   "第 1.0 版"
+  ],
+  [
+   "発行日",
+   "2026-10-25"
+  ],
+  [
+   "対象",
+   "ラジコンカー × ドローン 自動制御シミュレーター 1.0.0(AutoSim)"
+  ],
+  [
+   "動作環境",
+   "Windows 11 / .NET 10 デスクトップランタイム(DB・ネットワーク不要)"
+  ]
+ ],
+ "history": [
+  [
+   "第 1.0 版",
+   "2026-10-25",
+   "初版(ソースコードに基づき作成)"
+  ]
+ ],
+ "chapters": [
+  {
+   "title": "システム概要",
+   "sections": [
+    {
+     "title": "目的",
+     "blocks": [
+      {
+       "p": "本システムは、ドローン(450mm 級クアッドコプター)とラジコンカー(1/10 スケールのローバー)の自動制御の仕組みを、画面で動かしながら学ぶための Windows デスクトップアプリケーションである。PX4 / ArduPilot と同じ構成の制御(カスケード PID・Pure Pursuit・A* など)、状態推定、フェイルセーフ、MAVLink 2 のフレーム、状態監視センサーと AWS 機械学習連携(模擬)を、1 つのシミュレーション上で観察できる。"
+      },
+      {
+       "p": "本書は、ソースコード(src・tests・tools)から確認できた事実に基づき、システムの構成・機能・画面・データ・処理・設定・テストを網羅的に記述する。操作方法の詳細は既存の機能説明書(docs\\ラジコンカー×ドローン自動制御シミュレーター_機能説明書.pdf)を参照する。"
+      }
+     ]
+    },
+    {
+     "title": "対象業務と利用者",
+     "blocks": [
+      {
+       "items": [
+        [
+         "対象業務",
+         "自動制御・自律走行・機体間協調・通信プロトコル・予知保全(IoT/機械学習)の学習。業務データを扱うシステムではない。"
+        ],
+        [
+         "利用者",
+         "学習者 1 名がローカル PC で使う。利用者の区別・ログイン・権限はない。"
+        ],
+        [
+         "利用形態",
+         "起動するとシナリオ①が読み込まれ、ツールバーの「▶ 開始」でシナリオの自動操作が始まる。故障注入やゲイン変更を行い、結果を地図・計器・グラフ・ログで観察する。"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    },
+    {
+     "title": "範囲(対象と対象外)",
+     "blocks": [
+      {
+       "h3": "対象"
+      },
+      {
+       "ul": [
+        "ドローン: 機体の運動方程式、4 段カスケード制御とミキサー、カルマンフィルタ推定、PX4 流儀のモード・ミッション(MAV_CMD)・フェイルセーフ",
+        "ローバー: キネマティック自転車モデル、占有格子+A*、Pure Pursuit、速度計画、2D LiDAR、ArduPilot Rover 流儀のモード・フェイルセーフ",
+        "協調: ドローン上空カメラで検出した障害物をローバーの地図へ共有",
+        "MAVLink 2: 12 種類のメッセージのフレーム組立・解析(CRC-16/MCRF4XX+CRC_EXTRA)",
+        "状態監視センサー(ESC テレメトリ・振動・温度)と故障モデル、AWS IoT Core〜SageMaker〜Lambda〜指令トピックの流れの模擬、Random Cut Forest による異常検知",
+        "シナリオ 6 本、解説 27 項目、主要画面の自動撮影(--shots)"
+       ]
+      },
+      {
+       "h3": "対象外(コードで確認できる範囲)"
+      },
+      {
+       "ul": [
+        "実機・実際の通信: MAVLink フレームはメモリ上で生成・表示するだけで、シリアル/UDP 等へは送信しない。AWS へは接続しない。",
+        "データの永続化: DB・設定ファイル・ログファイルはない。終了・リセットで状態は消える。",
+        "ドローンの障害物回避、姿勢推定(姿勢は真値+微小雑音)、多状態 EKF、実機パラメーター値の再現。",
+        "利用者認証・権限管理・多言語対応。"
+       ]
+      }
+     ]
+    },
+    {
+     "title": "前提",
+     "blocks": [
+      {
+       "ul": [
+        "Windows 11 上で .NET 10 デスクトップランタイム(Microsoft.WindowsDesktop.App 10.0)が利用できること(dist\\AutoSim.runtimeconfig.json はフレームワーク依存の構成)。",
+        "外部パッケージ・DB・ネットワークは不要(アプリ本体の NuGet 参照はない)。",
+        "乱数のシードは 1 で固定のため、同じ操作なら同じ結果になる(テスト「全シナリオが例外なく動き_同じシードなら同じ結果」で確認)。",
+        "演習場は架空(原点 北緯 35.9000°・東経 139.9000°・海抜 20m、中心から ±100m)。"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "システム構成",
+   "sections": [
+    {
+     "title": "構成図",
+     "blocks": [
+      {
+       "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 900 470\" width=\"100%\" font-family=\"Yu Gothic UI, Meiryo, sans-serif\"><defs><marker id=\"ah\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0,0 L10,5 L0,10 z\" fill=\"#5b6b7b\"/></marker></defs><rect x=\"0\" y=\"0\" width=\"900\" height=\"470\" fill=\"#ffffff\"/><rect x=\"10\" y=\"40\" width=\"120\" height=\"70\" rx=\"6\" fill=\"#f4f6f8\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"18\" y=\"58\" font-size=\"13\" font-weight=\"bold\" fill=\"#1f2933\">利用者</text><text x=\"18\" y=\"76\" font-size=\"11\" fill=\"#3e4c59\">学習者(1 名)</text><text x=\"18\" y=\"91\" font-size=\"11\" fill=\"#3e4c59\">マウス・キーボード</text><rect x=\"10\" y=\"150\" width=\"120\" height=\"92\" rx=\"6\" fill=\"#f4f6f8\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"18\" y=\"168\" font-size=\"13\" font-weight=\"bold\" fill=\"#1f2933\">起動</text><text x=\"18\" y=\"186\" font-size=\"11\" fill=\"#3e4c59\">起動.cmd</text><text x=\"18\" y=\"201\" font-size=\"11\" fill=\"#3e4c59\">dist\\AutoSim.exe</text><text x=\"18\" y=\"216\" font-size=\"11\" fill=\"#3e4c59\">--shots / --scenario</text><rect x=\"160\" y=\"10\" width=\"330\" height=\"420\" rx=\"8\" fill=\"#eef3fa\" stroke=\"#7a8fa8\" stroke-width=\"1.4\"/><text x=\"172\" y=\"32\" font-size=\"12.5\" fill=\"#24476b\" text-anchor=\"start\">AutoSim.App(AutoSim.exe・WinForms・net10.0-windows)</text><rect x=\"175\" y=\"45\" width=\"300\" height=\"58\" rx=\"6\" fill=\"#ffffff\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"183\" y=\"63\" font-size=\"13\" font-weight=\"bold\" fill=\"#1f2933\">Program / MainForm</text><text x=\"183\" y=\"81\" font-size=\"11\" fill=\"#3e4c59\">引数解析・ツールバー・地図・イベントログ</text><text x=\"183\" y=\"96\" font-size=\"11\" fill=\"#3e4c59\">ステータスバー・タブ 7 枚・33ms 周期のタイマー</text><rect x=\"175\" y=\"112\" width=\"145\" height=\"60\" rx=\"6\" fill=\"#ffffff\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"183\" y=\"130\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">MapView</text><text x=\"183\" y=\"148\" font-size=\"11\" fill=\"#3e4c59\">俯瞰図・WP 編集</text><text x=\"183\" y=\"163\" font-size=\"11\" fill=\"#3e4c59\">拡大縮小・追従</text><rect x=\"330\" y=\"112\" width=\"145\" height=\"60\" rx=\"6\" fill=\"#ffffff\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"338\" y=\"130\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">InstrumentPanel</text><text x=\"338\" y=\"148\" font-size=\"11\" fill=\"#3e4c59\">計器(HUD)</text><text x=\"338\" y=\"163\" font-size=\"11\" fill=\"#3e4c59\">姿勢・LiDAR・電池</text><rect x=\"175\" y=\"180\" width=\"145\" height=\"60\" rx=\"6\" fill=\"#ffffff\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"183\" y=\"198\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">PlotView</text><text x=\"183\" y=\"216\" font-size=\"11\" fill=\"#3e4c59\">時系列グラフ</text><text x=\"183\" y=\"231\" font-size=\"11\" fill=\"#3e4c59\">3 グループ+AWS</text><rect x=\"330\" y=\"180\" width=\"145\" height=\"60\" rx=\"6\" fill=\"#ffffff\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"338\" y=\"198\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">BlockDiagramView</text><text x=\"338\" y=\"216\" font-size=\"11\" fill=\"#3e4c59\">制御ブロック図</text><text x=\"338\" y=\"231\" font-size=\"11\" fill=\"#3e4c59\">流れている値を表示</text><rect x=\"175\" y=\"248\" width=\"300\" height=\"76\" rx=\"6\" fill=\"#ffffff\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"183\" y=\"266\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">AwsPanel(AWS連携タブ)</text><text x=\"183\" y=\"284\" font-size=\"11\" fill=\"#3e4c59\">AwsDiagramView(構成図)・SensorPanel(センサー)</text><text x=\"183\" y=\"299\" font-size=\"11\" fill=\"#3e4c59\">MQTT ログ・ルール/S3・学習/推論・シャドウ</text><rect x=\"175\" y=\"332\" width=\"300\" height=\"44\" rx=\"6\" fill=\"#ffffff\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"183\" y=\"350\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">GuideContent(解説 27 項目)</text><text x=\"175\" y=\"400\" font-size=\"10.5\" fill=\"#52606d\" text-anchor=\"start\">描画は GDI+ の単純図形のみ(外部 UI ライブラリなし)</text><rect x=\"520\" y=\"10\" width=\"370\" height=\"420\" rx=\"8\" fill=\"#edf6f0\" stroke=\"#6f9a80\" stroke-width=\"1.4\"/><text x=\"532\" y=\"32\" font-size=\"12.5\" fill=\"#245c3d\" text-anchor=\"start\">AutoSim.Core(UI 非依存・net10.0)</text><rect x=\"535\" y=\"45\" width=\"340\" height=\"58\" rx=\"6\" fill=\"#ffffff\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"543\" y=\"63\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">Simulation(固定刻み 400Hz)/ Scenarios(6 本)</text><text x=\"543\" y=\"81\" font-size=\"11\" fill=\"#3e4c59\">World(障害物・風・ジオフェンス)・協調・テレメトリ</text><text x=\"543\" y=\"96\" font-size=\"11\" fill=\"#3e4c59\">記録(20Hz 時系列 30 系列)・イベント</text><rect x=\"535\" y=\"112\" width=\"165\" height=\"92\" rx=\"6\" fill=\"#ffffff\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"543\" y=\"130\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">DroneAutopilot</text><text x=\"543\" y=\"148\" font-size=\"11\" fill=\"#3e4c59\">Quadcopter(物理)</text><text x=\"543\" y=\"163\" font-size=\"11\" fill=\"#3e4c59\">QuadController / Pid</text><text x=\"543\" y=\"178\" font-size=\"11\" fill=\"#3e4c59\">NavEstimator・Battery</text><text x=\"543\" y=\"193\" font-size=\"11\" fill=\"#3e4c59\">GPS・気圧・IMU</text><rect x=\"710\" y=\"112\" width=\"165\" height=\"92\" rx=\"6\" fill=\"#ffffff\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"718\" y=\"130\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">RoverAutopilot</text><text x=\"718\" y=\"148\" font-size=\"11\" fill=\"#3e4c59\">Rover(自転車モデル)</text><text x=\"718\" y=\"163\" font-size=\"11\" fill=\"#3e4c59\">OccupancyGrid(A*)</text><text x=\"718\" y=\"178\" font-size=\"11\" fill=\"#3e4c59\">Lidar2D・Pure Pursuit</text><text x=\"718\" y=\"193\" font-size=\"11\" fill=\"#3e4c59\">GPS(RTK)・IMU・Battery</text><rect x=\"535\" y=\"212\" width=\"165\" height=\"60\" rx=\"6\" fill=\"#ffffff\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"543\" y=\"230\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">Health</text><text x=\"543\" y=\"248\" font-size=\"11\" fill=\"#3e4c59\">Drone/RoverHealth</text><text x=\"543\" y=\"263\" font-size=\"11\" fill=\"#3e4c59\">振動・ESC・温度</text><rect x=\"710\" y=\"212\" width=\"165\" height=\"60\" rx=\"6\" fill=\"#ffffff\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"718\" y=\"230\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">Mavlink</text><text x=\"718\" y=\"248\" font-size=\"11\" fill=\"#3e4c59\">MAVLink 2 組立・解析</text><text x=\"718\" y=\"263\" font-size=\"11\" fill=\"#3e4c59\">12 メッセージ定義</text><rect x=\"535\" y=\"280\" width=\"340\" height=\"76\" rx=\"6\" fill=\"#ffffff\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"543\" y=\"298\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">AwsCloud(AWS の模擬・実接続なし)</text><text x=\"543\" y=\"316\" font-size=\"11\" fill=\"#3e4c59\">IoT Core・ルール(IotSql)・Firehose・S3・SageMaker</text><text x=\"543\" y=\"331\" font-size=\"11\" fill=\"#3e4c59\">Lambda・Shadow・Greengrass・RandomCutForest</text><rect x=\"535\" y=\"364\" width=\"340\" height=\"44\" rx=\"6\" fill=\"#fbf7ee\" stroke=\"#b8a37a\" stroke-width=\"1.2\"/><text x=\"543\" y=\"382\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">AutoSim.Tests(xUnit・74 件)→ Core を参照</text><line x1=\"130\" y1=\"75\" x2=\"172\" y2=\"75\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#ah)\"/><line x1=\"130\" y1=\"195\" x2=\"172\" y2=\"85\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#ah)\"/><line x1=\"490\" y1=\"200\" x2=\"532\" y2=\"200\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#ah)\"/><text x=\"493\" y=\"192\" font-size=\"10\" fill=\"#52606d\" text-anchor=\"start\">参照</text><rect x=\"10\" y=\"300\" width=\"130\" height=\"60\" rx=\"6\" fill=\"#f4f6f8\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"18\" y=\"318\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">出力</text><text x=\"18\" y=\"336\" font-size=\"11\" fill=\"#3e4c59\">PNG 17 枚</text><text x=\"18\" y=\"351\" font-size=\"11\" fill=\"#3e4c59\">(--shots)</text><rect x=\"10\" y=\"372\" width=\"130\" height=\"56\" rx=\"6\" fill=\"#f4f6f8\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"18\" y=\"390\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">既定ブラウザ</text><text x=\"18\" y=\"408\" font-size=\"11\" fill=\"#3e4c59\">解説内リンク</text><line x1=\"172\" y1=\"300\" x2=\"142\" y2=\"325\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" stroke-dasharray=\"5,4\" marker-end=\"url(#ah)\"/><line x1=\"172\" y1=\"360\" x2=\"142\" y2=\"395\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" stroke-dasharray=\"5,4\" marker-end=\"url(#ah)\"/><text x=\"450\" y=\"455\" font-size=\"11.5\" fill=\"#1f2933\" text-anchor=\"middle\">DB・設定ファイル・ネットワーク通信はない。状態はすべてメモリ上(終了・リセットで消える)。</text></svg>",
+       "cap": "システム構成図",
+       "desc": "AutoSim.App(画面)が AutoSim.Core(物理・制御・推定・計画・MAVLink・AWS 模擬)を参照する 2 層構成である。テストは Core のみを対象とする。外部への出力は自動撮影の PNG と、解説内リンクを既定ブラウザで開く操作だけである。"
+      }
+     ]
+    },
+    {
+     "title": "技術スタックと版",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "区分",
+         "内容",
+         "版・根拠"
+        ],
+        "rows": [
+         [
+          "言語",
+          "C#(Nullable・ImplicitUsings 有効)",
+          ".NET SDK(net10.0)"
+         ],
+         [
+          "画面",
+          "Windows Forms(デザイナー不使用・コードで構築)",
+          "net10.0-windows、UseWindowsForms"
+         ],
+         [
+          "描画",
+          "GDI+(System.Drawing)の単純図形",
+          "外部描画ライブラリなし"
+         ],
+         [
+          "JSON",
+          "System.Text.Json / JsonNode",
+          "標準ライブラリ"
+         ],
+         [
+          "テスト",
+          "xUnit / xunit.runner.visualstudio / Microsoft.NET.Test.Sdk / coverlet.collector",
+          "2.9.3 / 3.1.4 / 17.14.1 / 6.0.4"
+         ],
+         [
+          "ソリューション",
+          "AutoSim.slnx(XML 形式のソリューション)",
+          "src 2 プロジェクト+tests 1"
+         ],
+         [
+          "アイコン生成",
+          "tools\\make_icon.py(Pillow)",
+          "Python"
+         ],
+         [
+          "アプリの版",
+          "AutoSim.App.csproj の Version",
+          "1.0.0"
+         ]
+        ],
+        "widths": [
+         "26mm",
+         "",
+         "52mm"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "動作環境",
+     "blocks": [
+      {
+       "items": [
+        [
+         "OS",
+         "Windows 11(README の記載)。WinForms のため Windows 専用。"
+        ],
+        [
+         "ランタイム",
+         "Microsoft.NETCore.App 10.0.0 / Microsoft.WindowsDesktop.App 10.0.0(runtimeconfig)"
+        ],
+        [
+         "画面",
+         "初期ウィンドウ 1600×980px・最小 1200×760px・画面中央に表示"
+        ],
+        [
+         "フォント",
+         "Yu Gothic UI(本文)、Consolas(MAVLink・MQTT・JSON 表示)"
+        ],
+        [
+         "外部依存",
+         "なし(DB・ネットワーク・外部 API 不要)"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    },
+    {
+     "title": "ソリューション・プロジェクト構成",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "プロジェクト",
+         "種類 / TFM",
+         "役割",
+         "参照"
+        ],
+        "rows": [
+         [
+          "src\\AutoSim.Core",
+          "クラスライブラリ / net10.0",
+          "物理・制御・推定・計画・MAVLink・状態監視・AWS 模擬・RCF・シナリオ(UI 非依存)",
+          "なし"
+         ],
+         [
+          "src\\AutoSim.App",
+          "WinExe / net10.0-windows(AssemblyName=AutoSim)",
+          "WinForms 画面。Product「ラジコンカー × ドローン 自動制御シミュレーター」、アイコン app.ico、NoWarn WFO1000",
+          "AutoSim.Core"
+         ],
+         [
+          "tests\\AutoSim.Tests",
+          "xUnit テスト / net10.0",
+          "Core の単体・結合テスト 74 件",
+          "AutoSim.Core"
+         ]
+        ],
+        "widths": [
+         "34mm",
+         "40mm",
+         "",
+         "24mm"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "フォルダー構成",
+     "blocks": [
+      {
+       "code": "autonomous-vehicle-simulator\\\n├ AutoSim.slnx            ソリューション\n├ README.md               概要・シナリオ・検証・出典\n├ 起動.cmd                dist\\AutoSim.exe を引数付きで起動\n├ .gitignore              bin/ obj/ dist/ *.user .vs/\n├ dist\\                   実行ファイル一式(AutoSim.exe/.dll/.pdb、AutoSim.Core.dll、deps/runtimeconfig)\n├ docs\\\n│ ├ icon.png              アイコン画像\n│ ├ manual\\manual.html    機能説明書の元 HTML\n│ ├ screenshots\\          自動撮影の PNG 17 枚(1600×980)\n│ ├ ラジコンカー×ドローン自動制御シミュレーター_機能説明書.pdf\n│ └ _docsrc\\              本書の元データ(JSON・画像)\n├ src\\AutoSim.Core\\       20 ファイル\n├ src\\AutoSim.App\\        10 ファイル+app.ico+csproj(.user)\n├ tests\\AutoSim.Tests\\    5 ファイル\n└ tools\\make_icon.py      アイコン生成"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "機能仕様",
+   "sections": [
+    {
+     "title": "機能一覧",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "機能 ID",
+         "機能名",
+         "概要"
+        ],
+        "rows": [
+         [
+          "F-01",
+          "シナリオ選択・読込",
+          "ツールバーのシナリオ一覧(6 本)から選ぶと Simulation を作り直して初期化する"
+         ],
+         [
+          "F-02",
+          "開始(自動操作)",
+          "「▶ 開始」で開始要求。シミュレーション時刻 1.5 秒以降にシナリオの AutoStart を実行"
+         ],
+         [
+          "F-03",
+          "一時停止・再開",
+          "「⏸ 一時停止」/「▶ 再開」でシミュレーションの進行を止める・戻す"
+         ],
+         [
+          "F-04",
+          "リセット",
+          "「⟲ リセット」で現在のシナリオを読み込み直す"
+         ],
+         [
+          "F-05",
+          "速度倍率",
+          "×0.25/×0.5/×1/×2/×4/×8"
+         ],
+         [
+          "F-06",
+          "地図表示",
+          "俯瞰図(北が上)。ホイール拡大縮小、右/中ドラッグ移動、追従(なし/ドローン/ローバー)、全体表示、表示切替 6 項目"
+         ],
+         [
+          "F-07",
+          "ウェイポイント編集",
+          "地図の左クリックで追加・右クリックで最後の点を削除。追加先(ローバー/ドローン/追加しない)とドローン高度、経路を全消去"
+         ],
+         [
+          "F-08",
+          "ドローン操作",
+          "ARM・離陸 10m・MISSION・HOLD・RETURN・LAND・DISARM"
+         ],
+         [
+          "F-09",
+          "ローバー操作",
+          "ARM・AUTO・HOLD・RTL・DISARM"
+         ],
+         [
+          "F-10",
+          "環境設定",
+          "風速 0〜15m/s・風向・突風、ジオフェンスの有効化と半径"
+         ],
+         [
+          "F-11",
+          "故障注入(制御系)",
+          "GPS(正常/精度低下/喪失)×2 機、RC 喪失×2 機、モーター1 故障、LiDAR 故障、電池 −15%×2 機"
+         ],
+         [
+          "F-12",
+          "制御パラメーター変更",
+          "10 項目のゲイン・速度を即時反映、既定値へ戻す"
+         ],
+         [
+          "F-13",
+          "計器表示",
+          "人工水平儀・コンパス・モーター出力・ESC PWM・LiDAR 極座標・舵角・電池・GPS・推定器"
+         ],
+         [
+          "F-14",
+          "グラフ表示",
+          "直近 60 秒の時系列を 3 グループで表示"
+         ],
+         [
+          "F-15",
+          "制御ブロック図",
+          "ドローン 9 ブロック・ローバー 6 ブロックに現在値を表示"
+         ],
+         [
+          "F-16",
+          "MAVLink 表示",
+          "生成フレームの一覧(最新 400 件)・絞り込み・表示停止・バイト分解とフィールド解説"
+         ],
+         [
+          "F-17",
+          "イベントログ",
+          "時刻・機体・重要度・内容を重要度の色で表示(最大 600 行)"
+         ],
+         [
+          "F-18",
+          "ステータスバー",
+          "シミュレーション時刻・速度・両機の状態・風、fps と計算時間"
+         ],
+         [
+          "F-19",
+          "解説",
+          "8 グループ 27 項目の解説本文。本文中の URL はクリックで既定ブラウザが開く"
+         ],
+         [
+          "F-20",
+          "AWS 連携設定",
+          "有効化・シナリオ⑥自動進行・送信方式・推論場所・異常時方針・連続回数・LTE 遅延・圏外×2・警報解除"
+         ],
+         [
+          "F-21",
+          "故障注入(状態監視)",
+          "プロペラ損傷(M1〜M4)・軸受劣化・電池劣化・車輪軸受損傷・冷却不良"
+         ],
+         [
+          "F-22",
+          "AWS 構成図",
+          "各サービスの状態・通過件数・料金概算を描画"
+         ],
+         [
+          "F-23",
+          "センサー表示",
+          "ESC テレメトリ表・振動バー・ローバー駆動系、異常スコアと振動・温度のグラフ"
+         ],
+         [
+          "F-24",
+          "MQTT ログ",
+          "送受信メッセージ一覧(最新 500 件)・絞り込み 6 種・選択行のトピック検証と JSON 整形表示"
+         ],
+         [
+          "F-25",
+          "ルール・S3",
+          "IoT SQL の編集・適用・既定に戻す、Firehose バッファ設定、ルール出力、S3 オブジェクト一覧"
+         ],
+         [
+          "F-26",
+          "学習・推論",
+          "機体ごとに学習ジョブ開始・エンドポイント作成・エッジへ配備、状態・評価・InvokeEndpoint の表示"
+         ],
+         [
+          "F-27",
+          "デバイスシャドウ",
+          "2 機のクラシックシャドウ JSON を表示"
+         ],
+         [
+          "F-28",
+          "自動撮影",
+          "--shots <出力先> で主要画面 17 枚を PNG 保存して終了"
+         ],
+         [
+          "F-29",
+          "起動シナリオ指定",
+          "--scenario <id> で起動時のシナリオを指定"
+         ],
+         [
+          "F-30",
+          "協調(障害物共有)",
+          "シナリオ③で、ドローン空撮の検出をローバーの地図へ送り再計画"
+         ],
+         [
+          "F-31",
+          "フェイルセーフ",
+          "ドローン: RC 喪失・電池・GPS/推定破綻・ジオフェンス、ローバー: RC 喪失・低電圧・LiDAR・推定破綻、墜落/衝突検知"
+         ],
+         [
+          "F-32",
+          "テレメトリ生成と記録",
+          "MAVLink フレームの周期生成、20Hz の時系列記録、軌跡記録"
+         ]
+        ],
+        "widths": [
+         "16mm",
+         "40mm",
+         ""
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "機能ごとの処理概要",
+     "break": true,
+     "blocks": [
+      {
+       "p": "主な機能の入力・処理・出力・例外を示す。F-13〜F-15・F-17〜F-19・F-22〜F-24・F-27 は表示機能で、画面仕様(4 章)に項目を示す。F-30〜F-32 は処理仕様(7 章)に示す。"
+      },
+      {
+       "table": {
+        "head": [
+         "ID",
+         "入力",
+         "処理",
+         "出力",
+         "例外・制約"
+        ],
+        "rows": [
+         [
+          "F-01",
+          "シナリオ選択(_scenarioBox)",
+          "Simulation(s) を新規作成し AttachSim。画面の各値(風・GPS・RC・故障・フェンス・ゲイン)を新しい状態に同期し、説明欄に Description と Points を表示",
+          "初期化された地図・ログ「シナリオ「…」を読み込みました」",
+          "同期中(_syncing)は変更イベントを無視"
+         ],
+         [
+          "F-02",
+          "「▶ 開始」",
+          "RequestStart: 未開始なら StartPending。Step で Time>1.5 秒になった時点で AutoStart を実行し、以後毎ステップ Tick を実行。一時停止中なら再開も行う",
+          "各機のモード変化",
+          "AutoStart が無いシナリオ⑤は何も起きない(説明欄に注記)"
+         ],
+         [
+          "F-03/04/05",
+          "ボタン・速度",
+          "一時停止中は Advance を呼ばない。リセットは現シナリオで LoadScenario。速度は実経過時間に掛ける",
+          "表示の変化",
+          "Advance は 1 回 0.5 秒まで"
+         ],
+         [
+          "F-06",
+          "マウス操作・表示メニュー",
+          "拡大率 0.5〜60px/m(1 目盛 ×1.25 / ×0.8、マウス位置固定)。ドラッグで追従を解除。全体表示は中心 0,0 で演習場全体が入る倍率",
+          "再描画",
+          "4px 以内の移動はクリック扱い"
+         ],
+         [
+          "F-07",
+          "左/右クリック",
+          "ローバー: Waypoints に追加/末尾削除。ドローン: 先頭に TAKEOFF が無ければ追加、WAYPOINT を RTL の前に挿入(RTL が無ければ末尾に WP と RTL)。右クリックは最後の WAYPOINT を削除",
+          "ログ「WPn 追加」「ミッションに追加」",
+          "「追加しない」選択時は無視"
+         ],
+         [
+          "F-08",
+          "ボタン",
+          "ARM はアーム前チェック後 HOLD。離陸は未アームならアームして TakeoffAlt(10m)へ。MISSION はミッションを先頭(終了済みなら 0)から実行。HOLD は推定位置で保持。RETURN/LAND は各モードへ",
+          "モード・ログ",
+          "ミッション空なら警告。飛行中の DISARM は拒否(警告ログ)。チェック不合格は「Preflight Fail: 理由」"
+         ],
+         [
+          "F-09",
+          "ボタン",
+          "ARM(PreArm: 破損・GPS 3D Fix と EPH≤3m・RC)、AUTO は A* で計画して走行、HOLD、RTL はホームへ再計画、DISARM",
+          "モード・経路",
+          "WP 無しの AUTO は警告。経路が無ければ「経路計画失敗」→HOLD"
+         ],
+         [
+          "F-10/11",
+          "トラックバー・チェック・コンボ・ボタン",
+          "World.Wind・Fence、各センサーの Condition/Failed、RcLinkLost、MotorFailed[0]、Battery.ForceRemaining(残量−15%、下限 0)を即時変更",
+          "ログ「[故障注入] …」",
+          "なし"
+         ],
+         [
+          "F-12",
+          "NumericUpDown 10 個",
+          "ApplyGain でコントローラーへ反映(速度 P は N/E 両方、角速度 P はロール/ピッチ両方)。「既定値に戻す」はシナリオを読み込み直す",
+          "ログ「パラメーター変更: key = 値」",
+          "既定値に戻すとシミュレーション時刻も 0 に戻る"
+         ],
+         [
+          "F-16",
+          "絞り込み・行選択",
+          "Frames から条件(すべて/SYS1/SYS2/メッセージ名 12 種)で最新 400 件を新しい順に表示。行選択で STX〜CRC のバイト位置の意味と、Parse 結果のフィールドをワイヤ順に表示",
+          "分解テキスト",
+          "CRC 検証 NG の場合は「NG」と表示"
+         ],
+         [
+          "F-20/21",
+          "AWS 連携タブ上部",
+          "AwsCloud の各プロパティ、ThingState.LinkUp、DroneHealth/RoverHealth の故障量を変更。警報解除は AlertSent と連続回数を 0 に",
+          "ログ",
+          "プロペラのモーター切替時は表示値を同期"
+         ],
+         [
+          "F-25",
+          "SQL を適用・Firehose 適用",
+          "IotSqlRule を構文解析して置換。SetFirehose で範囲検査",
+          "「適用しました(次のメッセージから有効)」",
+          "構文エラーは「エラー: 内容」(赤)。範囲外はメッセージ表示"
+         ],
+         [
+          "F-26",
+          "学習ジョブ開始 等",
+          "StartTraining / DeployEndpoint / DeployEdge を呼ぶ",
+          "ジョブ・エンドポイント・配備の状態遷移",
+          "前提を満たさない場合は理由を警告ログに出す(6.3 節)"
+         ],
+         [
+          "F-28",
+          "引数 --shots",
+          "タイマーを止め、ウィンドウを 1600×980 にし、シナリオ・秒数・タブを指定して進めた後 DrawToBitmap で保存(付録の一覧)",
+          "PNG 17 枚",
+          "出力先省略時は docs/screenshots(カレント基準)"
+         ]
+        ],
+        "widths": [
+         "14mm",
+         "28mm",
+         "",
+         "30mm",
+         "34mm"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "画面仕様",
+   "sections": [
+    {
+     "title": "画面一覧",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "画面 ID",
+         "名称",
+         "クラス / 実装",
+         "役割"
+        ],
+        "rows": [
+         [
+          "S-01",
+          "メイン画面",
+          "MainForm",
+          "ツールバー・地図・イベントログ・ステータスバー・右側タブを持つ唯一のフォーム"
+         ],
+         [
+          "S-01a",
+          "ツールバー",
+          "MainForm.BuildToolbar(ToolStrip)",
+          "シナリオ・開始・一時停止・リセット・速度・追従・全体表示・表示メニュー"
+         ],
+         [
+          "S-01b",
+          "地図",
+          "MapView(Control)",
+          "演習場の俯瞰図と WP 編集"
+         ],
+         [
+          "S-01c",
+          "イベントログ",
+          "MainForm._log(ListView)",
+          "イベントの一覧"
+         ],
+         [
+          "S-01d",
+          "ステータスバー",
+          "MainForm(StatusStrip)",
+          "時刻・状態・性能"
+         ],
+         [
+          "S-02",
+          "操作タブ",
+          "MainForm.BuildOpsTab",
+          "シナリオ説明・機体操作・WP・環境/故障注入・制御パラメーター"
+         ],
+         [
+          "S-03",
+          "計器タブ",
+          "InstrumentPanel",
+          "両機の計器(HUD)"
+         ],
+         [
+          "S-04",
+          "グラフタブ",
+          "PlotView+ComboBox",
+          "時系列グラフ 3 グループ"
+         ],
+         [
+          "S-05",
+          "制御ブロック図タブ",
+          "BlockDiagramView",
+          "制御の信号の流れと現在値"
+         ],
+         [
+          "S-06",
+          "MAVLink タブ",
+          "MainForm.BuildMavTab",
+          "フレーム一覧・分解表示"
+         ],
+         [
+          "S-07",
+          "AWS連携タブ",
+          "AwsPanel",
+          "設定・故障注入と内側タブ 6 枚"
+         ],
+         [
+          "S-07-1",
+          "構成図",
+          "AwsDiagramView",
+          "AWS 構成と状態"
+         ],
+         [
+          "S-07-2",
+          "センサー",
+          "SensorPanel+PlotView",
+          "状態監視センサーとスコアのグラフ"
+         ],
+         [
+          "S-07-3",
+          "MQTT ログ",
+          "AwsPanel(ListView+TextBox)",
+          "MQTT メッセージ一覧と詳細"
+         ],
+         [
+          "S-07-4",
+          "ルール・S3",
+          "AwsPanel",
+          "IoT SQL・Firehose・S3"
+         ],
+         [
+          "S-07-5",
+          "学習・推論",
+          "AwsPanel(TextBox)",
+          "学習ジョブ・モデル・エンドポイント・評価"
+         ],
+         [
+          "S-07-6",
+          "デバイスシャドウ",
+          "AwsPanel(TextBox)",
+          "シャドウ JSON"
+         ],
+         [
+          "S-08",
+          "解説タブ",
+          "MainForm.BuildGuideTab+GuideContent",
+          "ツリーと本文"
+         ]
+        ],
+        "widths": [
+         "16mm",
+         "32mm",
+         "54mm",
+         ""
+        ]
+       }
+      },
+      {
+       "note": "フォームは MainForm の 1 つだけで、ダイアログ(MessageBox・別フォーム)は無い。エラーや警告はすべてイベントログ・画面内ラベルに表示する。"
+      }
+     ]
+    },
+    {
+     "title": "画面遷移",
+     "blocks": [
+      {
+       "p": "画面遷移は右側のタブ(操作・計器・グラフ・制御ブロック図・MAVLink・AWS連携・解説)と AWS連携タブ内の 6 枚のタブの切り替えのみで、順序の制約はない。地図・イベントログ・ツールバー・ステータスバーは常に表示される。タブを切り替えると表示中のタブだけを再描画する(RefreshTab)。"
+      },
+      {
+       "table": {
+        "head": [
+         "操作",
+         "遷移・結果"
+        ],
+        "rows": [
+         [
+          "タブのクリック",
+          "選択したタブを表示し、強制再描画"
+         ],
+         [
+          "シナリオ変更・リセット・既定値に戻す",
+          "画面はそのまま、内容を新しいシミュレーションに差し替え(地図は全体表示に戻る)"
+         ],
+         [
+          "解説ツリーの項目選択",
+          "右の本文を差し替え"
+         ],
+         [
+          "MAVLink / MQTT の行選択",
+          "下段の詳細表示を差し替え"
+         ],
+         [
+          "起動引数 --shots",
+          "撮影後にフォームを閉じて終了"
+         ]
+        ],
+        "widths": [
+         "60mm",
+         ""
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "メイン画面と操作タブ",
+     "break": true,
+     "blocks": [
+      {
+       "img": "img/01_ドローン_ミッション飛行_操作.png",
+       "cap": "メイン画面(操作タブ・シナリオ①)",
+       "desc": "左に地図とイベントログ、右に操作タブ、上にツールバー、下にステータスバーが並ぶ。地図にはドローンのミッション(番号付きの青丸)とホーム・障害物・風向が描かれ、操作タブで機体のコマンド・WP 追加・故障注入・制御パラメーターを操作できる。",
+       "width": "100%"
+      },
+      {
+       "h3": "ツールバー(S-01a)"
+      },
+      {
+       "items": [
+        [
+         "シナリオ(コンボ)",
+         "Scenarios.All の 6 本。選択で読込(F-01)"
+        ],
+        [
+         "▶ 開始",
+         "開始要求。一時停止中なら再開"
+        ],
+        [
+         "⏸ 一時停止 / ▶ 再開",
+         "トグル。表示文字が切り替わる"
+        ],
+        [
+         "⟲ リセット",
+         "現シナリオを読み込み直す"
+        ],
+        [
+         "速度(コンボ)",
+         "×0.25/×0.5/×1(既定)/×2/×4/×8"
+        ],
+        [
+         "追従(コンボ)",
+         "なし(既定)/ドローン/ローバー"
+        ],
+        [
+         "全体表示",
+         "追従を「なし」にして全体表示"
+        ],
+        [
+         "表示(メニュー)",
+         "軌跡・LiDAR の光線・推定位置と 2σ 円・カメラ撮影範囲・未知の障害物(破線)・10m グリッド(すべて既定オン)"
+        ]
+       ],
+       "head": "項目"
+      },
+      {
+       "h3": "イベントログ(S-01c)・ステータスバー(S-01d)"
+      },
+      {
+       "ul": [
+        "イベントログの列: 時刻(70)・機体(70)・重要度(80)・内容(900)。色: Critical 以上=赤字太字、Error=橙赤、Warning=橙、Notice=紫、その他=黒。600 行を超えると古い行から削除。",
+        "ステータスバー: 「シミュレーション時刻 / 速度または【一時停止中】/ ドローンのモード・高度・電池 / ローバーのモード・速度 / 風」と「fps・計算 ms/フレーム」。"
+       ]
+      }
+     ]
+    },
+    {
+     "title": "操作タブの項目(S-02)",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "項目",
+         "部品",
+         "内容",
+         "範囲・既定"
+        ],
+        "rows": [
+         [
+          "シナリオと観察ポイント",
+          "ラベル",
+          "Description・Points・自動操作の有無の案内",
+          "―"
+         ],
+         [
+          "ドローン(PX4 流儀)",
+          "ボタン 7+モード表示",
+          "ARM/離陸 10m/MISSION/HOLD/RETURN/LAND/DISARM、モードと段階",
+          "―"
+         ],
+         [
+          "ローバー(ArduPilot Rover 流儀)",
+          "ボタン 5+モード表示",
+          "ARM/AUTO/HOLD/RTL/DISARM",
+          "―"
+         ],
+         [
+          "追加先",
+          "ラジオ 3",
+          "ローバー(既定)/ドローン/追加しない",
+          "―"
+         ],
+         [
+          "ドローン高度",
+          "NumericUpDown",
+          "WP 追加時の高度 m",
+          "5〜100、既定 20"
+         ],
+         [
+          "経路を全消去",
+          "ボタン",
+          "ローバー WP とドローンのミッションを消去",
+          "―"
+         ],
+         [
+          "風速",
+          "TrackBar",
+          "m/s(右にラベル)",
+          "0〜15"
+         ],
+         [
+          "風向(から)",
+          "NumericUpDown",
+          "吹いてくる方向 °",
+          "0〜359、増分 15"
+         ],
+         [
+          "突風",
+          "チェック",
+          "突風あり",
+          "―"
+         ],
+         [
+          "GPS ドローン / ローバー",
+          "コンボ ×2",
+          "正常/精度低下/喪失",
+          "―"
+         ],
+         [
+          "ジオフェンス+半径",
+          "チェック+NumericUpDown",
+          "有効化と水平半径 m",
+          "30〜150、既定 90"
+         ],
+         [
+          "RC 喪失 ×2・モーター1 故障・LiDAR 故障",
+          "チェック 4",
+          "故障注入",
+          "―"
+         ],
+         [
+          "ドローン電池 −15% / ローバー電池 −15%",
+          "ボタン 2",
+          "残量を 15 ポイント減らす",
+          "下限 0"
+         ],
+         [
+          "パラメーターを既定値に戻す",
+          "ボタン",
+          "シナリオを読み込み直す",
+          "―"
+         ]
+        ],
+        "widths": [
+         "44mm",
+         "30mm",
+         "",
+         "32mm"
+        ]
+       }
+      },
+      {
+       "h3": "制御パラメーター(変更は即時反映)"
+      },
+      {
+       "table": {
+        "head": [
+         "キー",
+         "表示名",
+         "範囲",
+         "増分",
+         "既定値"
+        ],
+        "rows": [
+         [
+          "posP",
+          "ドローン 位置 P",
+          "0.1〜5",
+          "0.05",
+          "0.95"
+         ],
+         [
+          "velP",
+          "ドローン 速度 P",
+          "0.2〜8",
+          "0.1",
+          "1.8"
+         ],
+         [
+          "attP",
+          "ドローン 姿勢 P",
+          "0.5〜20",
+          "0.5",
+          "6.5"
+         ],
+         [
+          "rateP",
+          "ドローン 角速度 P",
+          "2〜60",
+          "1",
+          "16"
+         ],
+         [
+          "cruise",
+          "ドローン 巡航 m/s",
+          "1〜12",
+          "0.5",
+          "5"
+         ],
+         [
+          "tilt",
+          "ドローン 最大傾斜°",
+          "10〜45",
+          "1",
+          "35"
+         ],
+         [
+          "laGain",
+          "ローバー 注視ゲイン",
+          "0〜2",
+          "0.1",
+          "0.6"
+         ],
+         [
+          "laMin",
+          "ローバー 最小注視 m",
+          "0.5〜6",
+          "0.25",
+          "1.5"
+         ],
+         [
+          "rspd",
+          "ローバー 巡航 m/s",
+          "0.5〜8",
+          "0.5",
+          "3.0"
+         ],
+         [
+          "rspP",
+          "ローバー 速度 P",
+          "0.05〜2",
+          "0.05",
+          "0.35"
+         ]
+        ],
+        "widths": [
+         "18mm",
+         "44mm",
+         "28mm",
+         "20mm",
+         ""
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "地図(S-01b)",
+     "blocks": [
+      {
+       "items": [
+        [
+         "背景",
+         "演習場 ±100m、10m グリッド、外枠"
+        ],
+        [
+         "占有格子",
+         "ローバーの地図: 事前地図=灰、LiDAR=橙、ドローンから受信=紫(検出点は濃く、膨張域は薄く)"
+        ],
+        [
+         "障害物",
+         "高さ 5m 以上=灰、ローバー既知=茶、未知=破線(表示切替可)。拡大時は名前と高さ"
+        ],
+        [
+         "ジオフェンス",
+         "有効時にホーム中心の赤い破線円と半径表示"
+        ],
+        [
+         "ドローン",
+         "Quad X の 4 ローター(CCW=青系・CW=橙系、出力で濃さが変化、故障=赤)、影、目標への破線、カメラ範囲(協調時)、ミッション(番号・高度、実行中=橙)"
+        ],
+        [
+         "ローバー",
+         "車体・前輪の舵角、WP(四角・番号)、A* 経路(緑線と点)、注視点(黄)と注視距離の円、LiDAR 光線と検出点"
+        ],
+        [
+         "共通",
+         "推定位置の約 2σ 円(点線)、ホーム H(ド)/H(ロ)、右上の風向計、左下の縮尺"
+        ]
+       ],
+       "head": "表示要素"
+      }
+     ]
+    },
+    {
+     "title": "計器タブ(S-03)",
+     "break": true,
+     "blocks": [
+      {
+       "img": "img/02_ドローン_計器.png",
+       "cap": "計器タブ",
+       "desc": "上段がドローン(人工水平儀と姿勢目標の黄色破線・コンパス・モード/高度/速度/姿勢/推力・M1〜M4 の出力バーと CW/CCW・ESC PWM・電池・GPS/推定器)、下段がローバー(LiDAR 極座標・舵角・速度/曲率/注視距離/横加速度/前方の空き・サーボ/ESC PWM・スロットルバー・電池・GPS)である。",
+       "width": "100%"
+      },
+      {
+       "p": "表示値: ESC PWM はアーム中 1000+1000×出力、非アーム 900µs。電池は 4S 5000mAh / 2S 3000mAh の残量バー(20% 未満橙・10% 未満赤)、電圧・セル電圧・電流・消費 mAh。GPS は Fix 種別・衛星数・EPH、推定器は健全性・水平σ・GPS 検定比・棄却回数。"
+      }
+     ]
+    },
+    {
+     "title": "グラフタブ(S-04)",
+     "blocks": [
+      {
+       "img": "img/03_ドローン_カスケード制御グラフ.png",
+       "cap": "グラフタブ(ドローン: カスケード制御の追従)",
+       "desc": "上のコンボでグループを選ぶと、直近 60 秒の時系列を縦に並べて描く。目標は破線、実際は実線で、凡例に最新値を表示する。",
+       "width": "100%"
+      },
+      {
+       "table": {
+        "head": [
+         "グループ",
+         "グラフ(系列キー)"
+        ],
+        "rows": [
+         [
+          "ドローン: カスケード制御の追従",
+          "高度 m(drone.alt_sp/alt/alt_est)、水平速度 m/s(vel_sp/speed)、ロール角°(roll_sp/roll)、ピッチ角°(pitch_sp/pitch)"
+         ],
+         [
+          "ローバー: Pure Pursuit と速度制御",
+          "速度 m/s(rover.speed_sp/speed)、横方向誤差 XTE m(rover.xte)、舵角 δ°(rover.steer)、曲率 κ 1/m(rover.curv)"
+         ],
+         [
+          "推定精度・電池・推力",
+          "ドローン水平位置の推定誤差と推定σ m(drone.est_err/est_std)、合計推力 %(drone.thr)、電池残量 %(drone.batt/rover.batt)"
+         ]
+        ],
+        "widths": [
+         "50mm",
+         ""
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "制御ブロック図タブ(S-05)",
+     "break": true,
+     "blocks": [
+      {
+       "img": "img/04_制御ブロック図.png",
+       "cap": "制御ブロック図タブ",
+       "desc": "ドローンは ①位置 P → ②速度 PID → ③加速度→傾き・推力 → ④姿勢 P → ⑤角速度 PID → ⑥ミキサー → ⑦ESC・モーター → ⑧機体と風 → ⑨センサー→推定器(紫の破線で ①② へ戻る)、ローバーは ①A* → ②Pure Pursuit → ③速度計画+PID → ④サーボ・ESC、⑤LiDAR→占有格子、⑥協調(協調有効時のみ)を描き、各ブロックに現在値とゲインを表示する。",
+       "width": "100%"
+      }
+     ]
+    },
+    {
+     "title": "MAVLink タブ(S-06)",
+     "blocks": [
+      {
+       "img": "img/08_MAVLink_フレーム解析.png",
+       "cap": "MAVLink タブ",
+       "desc": "上に絞り込みと「表示を止める」、統計行(生成フレーム数・バイト数・平均 B/s と kbps)、中段にフレーム一覧、下段に選択行のバイト分解(STX・長さ・フラグ・SEQ・SYS・COMP・msgid・ペイロード・CRC と CRC 検証結果)とフィールド一覧(ワイヤ順・値・単位換算)を表示する。",
+       "width": "100%"
+      },
+      {
+       "items": [
+        [
+         "絞り込み",
+         "すべて / SYS 1(ドローン)/ SYS 2(ローバー)/ メッセージ名 12 種"
+        ],
+        [
+         "一覧の列",
+         "時刻・SYS・SEQ・メッセージ(名前(ID))・長さ・バイト列(16 進)。SYS1=青、SYS2=緑"
+        ],
+        [
+         "フィールド解説",
+         "lat/lon の度換算、高度 m、hdg°、姿勢°、HEARTBEAT の type/autopilot/base_mode/system_status/custom_mode(PX4 main/sub・Rover HOLD/AUTO/RTL)、電圧 V・電流 A、EPH/EPV m、fix_type、STATUSTEXT の重要度、servo の µs"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    },
+    {
+     "title": "AWS連携タブ(S-07)",
+     "break": true,
+     "blocks": [
+      {
+       "img": "img/13_AWS_構成図_異常検知.png",
+       "cap": "AWS連携タブ(構成図・シナリオ⑥ 375 秒)",
+       "desc": "上部に AWS 連携の設定と故障注入、その下に内側タブがある。構成図はドローン/ローバー(モノ)→ IoT Core → ルールエンジン → Firehose → S3 → 学習ジョブ → 推論 → Lambda → 指令の箱に状態と件数を表示し、有効な経路を橙の実線、無効を灰の破線で描く。下段に Greengrass と IoT Core の料金概算を示す。",
+       "width": "100%"
+      },
+      {
+       "h3": "上部の設定・故障注入"
+      },
+      {
+       "table": {
+        "head": [
+         "項目",
+         "部品",
+         "対象",
+         "範囲・既定"
+        ],
+        "rows": [
+         [
+          "AWS 連携を有効にする",
+          "チェック",
+          "AwsCloud.Enabled(シナリオ⑥のみ既定オン)",
+          "―"
+         ],
+         [
+          "シナリオ⑥の自動進行",
+          "チェック",
+          "Simulation.AwsAutoProgress",
+          "既定オン"
+         ],
+         [
+          "送信",
+          "コンボ",
+          "MQTT トピック / Basic Ingest",
+          "既定 MQTT トピック"
+         ],
+         [
+          "推論",
+          "コンボ",
+          "クラウド(SageMaker)/ エッジ(Greengrass)",
+          "既定 クラウド"
+         ],
+         [
+          "異常時",
+          "コンボ",
+          "警告のみ / 自動で帰還/停止",
+          "既定 自動"
+         ],
+         [
+          "連続 n 回で判定",
+          "NumericUpDown",
+          "ConsecutiveRequired",
+          "1〜20、既定 5"
+         ],
+         [
+          "LTE 片道遅延 ms",
+          "NumericUpDown",
+          "LinkLatencyMs",
+          "5〜2000、増分 10、既定 45"
+         ],
+         [
+          "ドローン圏外 / ローバー圏外",
+          "チェック 2",
+          "LinkUp を偽にする",
+          "―"
+         ],
+         [
+          "警報を解除",
+          "ボタン",
+          "両機の ResetAlert",
+          "―"
+         ],
+         [
+          "故障: プロペラ(M1〜M4)+損傷度",
+          "コンボ+数値",
+          "PropDamage[i]",
+          "0〜1、0.1 刻み、既定 M2"
+         ],
+         [
+          "軸受",
+          "数値",
+          "BearingWear[i](選択モーター)",
+          "0〜1、0.1 刻み"
+         ],
+         [
+          "電池",
+          "数値",
+          "BatteryAging(内部抵抗の増加率)",
+          "0〜3、0.5 刻み"
+         ],
+         [
+          "ロ車輪",
+          "数値",
+          "WheelBearingDamage",
+          "0〜1、0.1 刻み"
+         ],
+         [
+          "冷却",
+          "数値",
+          "CoolingBlocked",
+          "0〜1、0.1 刻み"
+         ]
+        ],
+        "widths": [
+         "46mm",
+         "26mm",
+         "",
+         "36mm"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "センサー・MQTT ログ(S-07-2・S-07-3)",
+     "break": true,
+     "blocks": [
+      {
+       "img": "img/14_AWS_センサーと異常スコア.png",
+       "cap": "センサータブ",
+       "desc": "上段にドローンの ESC テレメトリ表(回転数・電流・温度・電圧・推力効率。温度>60℃・推力効率<97% は橙赤)、振動 X/Y/Z のバー(30・60m/s² の目安線)、クリッピング回数、ローバーの車輪回転数・モーター温度・ESC 電流・振動を表示し、下段に異常スコアとしきい値・振動・温度のグラフ 4 段を描く。",
+       "width": "100%"
+      },
+      {
+       "img": "img/15_AWS_MQTTログ.png",
+       "cap": "MQTT ログタブ",
+       "desc": "MQTT のメッセージを新しい順に一覧し、選択行のトピック検証(バイト数・スラッシュ数・結果)、QoS とペイロード長(課金 5KB 単位の件数)、整形した JSON を下段に表示する。",
+       "width": "100%"
+      },
+      {
+       "items": [
+        [
+         "列",
+         "時刻・向き(↑ 機体→クラウド / ↓ クラウド→機体 / ☁ クラウド側のシャドウ更新 / × 切断)・モノ・トピック・QoS・バイト・説明"
+        ],
+        [
+         "絞り込み",
+         "すべて / ↑ 機体 → クラウド / ↓ クラウド → 機体 / シャドウ / ドローンのみ / ローバーのみ"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    },
+    {
+     "title": "ルール・S3・学習・推論・シャドウ(S-07-4〜6)",
+     "break": true,
+     "blocks": [
+      {
+       "img": "img/17_AWS_ルールとS3.png",
+       "cap": "ルール・S3 タブ",
+       "desc": "上に「SQL を適用」「既定に戻す」と Firehose のバッファ間隔・サイズと「適用」、SQL 入力欄と結果ラベル、左にルールの出力(最新 1 件の JSON)、右に S3 バケット autosim-datalake のオブジェクト一覧(配信時刻・件数・バイト・キー)を表示する。",
+       "width": "100%"
+      },
+      {
+       "img": "img/16_AWS_学習と推論.png",
+       "cap": "学習・推論タブ",
+       "desc": "ドローン・ローバーそれぞれに「学習ジョブ開始」「エンドポイント作成」「エッジへ配備」のボタンがあり、下のテキストに S3 のレコード数、学習ジョブの状態遷移とハイパーパラメーター、モデルの標準化パラメーターとしきい値、エンドポイント・Greengrass の状態、最新スコア・連続超過・警報回数・検知遅延、評価(TP/FP/TN/FN・適合率・再現率・誤報率)、直近の InvokeEndpoint の要求と応答を表示する。",
+       "width": "100%"
+      },
+      {
+       "p": "デバイスシャドウタブ(S-07-6)は、2 機のクラシックシャドウ($aws/things/<モノ名>/shadow)の JSON と、desired/reported の差分・version(楽観的ロック)の説明文を表示する。既存のスクリーンショットにはこのタブの画像は無い。"
+      }
+     ]
+    },
+    {
+     "title": "解説タブ(S-08)",
+     "break": true,
+     "blocks": [
+      {
+       "img": "img/11_解説_PurePursuit.png",
+       "cap": "解説タブ(Pure Pursuit)",
+       "desc": "左のツリーでグループと項目を選ぶと、右に題名(13pt 太字)と本文を表示する。本文中の URL はリンクとして扱われ、クリックで既定ブラウザが開く。項目一覧は付録 D に示す。",
+       "width": "100%"
+      }
+     ]
+    },
+    {
+     "title": "入力項目の検証規則",
+     "blocks": [
+      {
+       "items": [
+        [
+         "数値入力全般",
+         "NumericUpDown の Minimum/Maximum で範囲外は入力できない(4.4〜4.6 の表の範囲)"
+        ],
+        [
+         "選択入力",
+         "コンボはすべて DropDownList(自由入力不可)"
+        ],
+        [
+         "IoT SQL",
+         "SELECT 項目[,…] FROM '…' [WHERE …] の構文に合わない場合 FormatException(「'FROM' が必要です(位置 n: …)」「解釈できない文字」「未対応の関数」等)を画面に表示し、ルールは変更しない"
+        ],
+        [
+         "Firehose",
+         "間隔 0〜900 秒・サイズ 1〜128MiB(画面の範囲と SetFirehose の検査の両方)"
+        ],
+        [
+         "MQTT トピック(送信時)",
+         "空・ワイルドカード(+ #)・予約の $ 始まり($aws/rules/ と $aws/things/ 以外)・256 バイト超・スラッシュ 7 個超(Basic Ingest の先頭部分は数えない)・先頭スラッシュを拒否。ペイロード 128KB 超も送信しない"
+        ],
+        [
+         "ドローン ARM",
+         "破損・GPS 3D Fix 無し・EPH>3m・衛星<6・推定器が Good でない・電池<20%・RC 喪失のいずれかで拒否"
+        ],
+        [
+         "ローバー ARM",
+         "破損・GPS Fix<3 または EPH>3m・RC 喪失で拒否"
+        ],
+        [
+         "DISARM(ドローン)",
+         "飛行中(接地していない)は拒否"
+        ],
+        [
+         "学習ジョブ開始",
+         "実行中のジョブがある、または学習用レコード(飛行/走行中かつ暖機 90 秒以降)が最低件数未満なら拒否"
+        ],
+        [
+         "エンドポイント作成・エッジ配備",
+         "学習済みモデルが無ければ拒否。エッジ配備は機体が圏外なら拒否"
+        ],
+        [
+         "RCF のハイパーパラメーター",
+         "feature_dim 1〜10000・num_trees 50〜1000・num_samples_per_tree 1〜2048 の範囲外は ArgumentOutOfRangeException"
+        ]
+       ],
+       "head": "対象"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "データ仕様",
+   "sections": [
+    {
+     "title": "データベースとファイル保存",
+     "blocks": [
+      {
+       "note": "本システムはデータベース(SQL Server・SQLite 等)を使用しない。設定ファイル・保存ファイル・ログファイルの読み書きもない。ソースコード中のファイル出力は、--shots 指定時の PNG 保存(Directory.CreateDirectory と Bitmap.Save)のみである。したがって DB のテーブル・列は 0 件である。"
+      },
+      {
+       "p": "シミュレーションの状態はすべてメモリ上のオブジェクトで保持し、シナリオ変更・リセット・終了で破棄される。以下に主なデータ構造、件数の上限、ファイル形式(PNG・JSON・MAVLink バイナリ)を示す。"
+      }
+     ]
+    },
+    {
+     "title": "主なデータ構造(メモリ上)",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "型",
+         "項目",
+         "説明"
+        ],
+        "rows": [
+         [
+          "Scenario",
+          "Id, Title, Description, Points[], Setup, Tick?, AutoStart?",
+          "シナリオ定義(6 本)"
+         ],
+         [
+          "Obstacle",
+          "Name, Shape(Circle/Box), N, E, R(半径/北半幅), HalfE(東半幅), Height(既定 3), PreKnown",
+          "地上の障害物"
+         ],
+         [
+          "MissionItem",
+          "Cmd(MavCmd), N, E, Alt, HoldS(既定 0)",
+          "ミッション項目(MISSION_ITEM_INT 相当)"
+         ],
+         [
+          "MavCmd",
+          "NavWaypoint=16, NavReturnToLaunch=20, NavLand=21, NavTakeoff=22, DoJump=177",
+          "MAV_CMD 値"
+         ],
+         [
+          "SimEvent",
+          "Time, Vehicle, Severity(0 Emergency〜7 Debug), Text",
+          "イベント"
+         ],
+         [
+          "MavMsgDef / MavField",
+          "Id, Name, CrcExtra, Fields[](Name, Type, Count)/ Length",
+          "メッセージ定義"
+         ],
+         [
+          "MavFrame",
+          "Time, Seq, SysId, CompId, Def, Bytes[], Values, Hex",
+          "生成フレーム"
+         ],
+         [
+          "GpsFix",
+          "TimeS, Pos, Vel, Satellites, Eph, Epv, FixType",
+          "GPS 測位"
+         ],
+         [
+          "LidarHit",
+          "Bearing, Range, Hit",
+          "LiDAR 1 本の結果"
+         ],
+         [
+          "SharedDetection",
+          "Time, Obstacle, OffN, OffE, Delivered",
+          "協調で共有した検出"
+         ],
+         [
+          "Series",
+          "Name, 容量 1600 点のリングバッファ(t, v)",
+          "グラフ用時系列"
+         ],
+         [
+          "ThingState",
+          "Name, Vehicle, LinkUp, Connected, Seq, OfflineQueue, Dropped, Published, Shadow, ShadowVersion, LastScore, LastScoreTime, Streak, Alerts, AlertSent, LastRequest, LastResponse, LastE2eMs, Endpoint, Edge, Job, ModelVersion, TP/FP/TN/FN",
+          "AWS IoT のモノ"
+         ],
+         [
+          "MqttLogEntry",
+          "Time, Dir, Thing, Topic, Qos, Bytes, Payload, Note",
+          "MQTT ログ 1 行"
+         ],
+         [
+          "S3Object",
+          "Time, Key, Records, Bytes, Lines(JSON の配列)",
+          "Firehose が配信したオブジェクト"
+         ],
+         [
+          "TrainingJob",
+          "Name, Thing, Status, SecondaryStatus, Transitions, HyperParameters, InstanceType(ml.c5.xlarge), Records, StartedAt, PhaseEndsAt, ModelArtifact, FailureReason",
+          "学習ジョブ"
+         ],
+         [
+          "StatusTransition",
+          "Time, Status, Message",
+          "状態遷移の記録"
+         ],
+         [
+          "HealthModel",
+          "Name, Version, Forest, Mean[], Std[], FeatureNames[]",
+          "学習済みモデル(標準化+RCF)"
+         ],
+         [
+          "Endpoint",
+          "Name, Status(Creating/InService/Updating/Failed), Model, InstanceType, ReadyAt, Invocations, Transitions",
+          "推論エンドポイント"
+         ],
+         [
+          "EdgeDeployment",
+          "Component, Version, Status(IN_PROGRESS/COMPLETED/FAILED), DoneAt, Model",
+          "Greengrass 配備"
+         ]
+        ],
+        "widths": [
+         "34mm",
+         "",
+         "40mm"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "保持件数の上限",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "データ",
+         "上限・間引き"
+        ],
+        "rows": [
+         [
+          "Simulation.Events",
+          "2000 件を超えると古い 500 件を削除"
+         ],
+         [
+          "Simulation.Frames(MAVLink)",
+          "800 件を超えると古い 200 件を削除(画面は最新 400 件)"
+         ],
+         [
+          "Series(時系列 30 系列)",
+          "各 1600 点(20Hz で 80 秒分)"
+         ],
+         [
+          "軌跡(DroneTrail / RoverTrail)",
+          "3000 点を超えると古い 500 点を削除。0.25 秒ごと(ドローンは飛行中、ローバーは 0.05m/s 超)"
+         ],
+         [
+          "イベントログ画面",
+          "600 行"
+         ],
+         [
+          "AwsCloud.Log(MQTT)",
+          "1500 件を超えると古い 300 件を削除(画面は最新 500 件)"
+         ],
+         [
+          "オフラインキュー",
+          "1 機 300 件。超えると古いものから捨てて Dropped を加算"
+         ],
+         [
+          "S3 オブジェクト",
+          "上限なし(メモリ上)"
+         ]
+        ],
+        "widths": [
+         "60mm",
+         ""
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "時系列の系列キー(30 系列・20Hz)",
+     "blocks": [
+      {
+       "p": "drone.alt, drone.alt_est, drone.alt_sp, drone.roll, drone.roll_sp, drone.pitch, drone.pitch_sp, drone.speed, drone.vel_sp, drone.est_err, drone.est_std, drone.batt, drone.thr, rover.speed, rover.speed_sp, rover.xte, rover.steer, rover.batt, rover.curv, drone.vibe_x, drone.vibe_y, drone.vibe_z, drone.mtemp_max, drone.rpm_spread, rover.vibe_z, rover.mtemp, aws.drone.score, aws.drone.thr, aws.rover.score, aws.rover.thr"
+      },
+      {
+       "p": "目標値系列(*_sp・thr)は非アーム時 0。aws.*.score / thr はモデルがあり、最新スコアが 2.5 秒以内のときだけ記録する。drone.mtemp_max と drone.rpm_spread は記録のみで、画面のグラフには使っていない。"
+      }
+     ]
+    },
+    {
+     "title": "MAVLink 2 のフレーム形式",
+     "break": true,
+     "blocks": [
+      {
+       "code": "[0]      0xFD          STX\n[1]      len           ペイロード長(末尾の 0 を切り詰め。最低 1 バイトは残す)\n[2]      incompat_flags 0\n[3]      compat_flags   0\n[4]      seq           送信元ごとに 0〜255 で循環\n[5]      sysid         1=ドローン / 2=ローバー\n[6]      compid        1(オートパイロット)\n[7..9]   msgid         24bit リトルエンディアン\n[10..]   payload       ワイヤ順(型サイズの大きい順)・リトルエンディアン\n[末尾2]  CRC           CRC-16/MCRF4XX(初期値 0xFFFF)を [1..9+len] に計算し、最後に CRC_EXTRA を加算"
+      },
+      {
+       "p": "HEARTBEAT の値: ドローンは type=2(QUADROTOR)・autopilot=12(PX4)・custom_mode=(4<<16)|(sub<<24)(sub: 1 READY・2 TAKEOFF・3 LOITER・4 MISSION・5 RTL・6 LAND)、ローバーは type=10(GROUND_ROVER)・autopilot=3(ARDUPILOTMEGA)・custom_mode 4=HOLD・10=AUTO・11=RTL(非アーム・衝突時も 4)。base_mode は 1(CUSTOM)+128(ARMED)+4(AUTO)、ドローンは +16+8。system_status は 3 STANDBY・4 ACTIVE・5 CRITICAL(フェイルセーフ中)・6 EMERGENCY(墜落)。OBSTACLE_DISTANCE は機首基準・時計回り 72 本・5° 刻み、未検出は 1201cm。"
+      },
+      {
+       "table": {
+        "head": [
+         "メッセージ",
+         "ID",
+         "CRC_EXTRA",
+         "長さ",
+         "送信周期",
+         "フィールド(ワイヤ順)"
+        ],
+        "rows": [
+         [
+          "HEARTBEAT",
+          "0",
+          "50",
+          "9",
+          "両機 1Hz",
+          "custom_mode u32, type u8, autopilot u8, base_mode u8, system_status u8, mavlink_version u8"
+         ],
+         [
+          "SYS_STATUS",
+          "1",
+          "124",
+          "31",
+          "両機 1Hz",
+          "sensors_present/enabled/health u32, load u16, voltage_battery u16, current_battery i16, drop_rate_comm・errors_comm・errors_count1〜4 u16, battery_remaining i8"
+         ],
+         [
+          "GPS_RAW_INT",
+          "24",
+          "24",
+          "30",
+          "両機 2Hz",
+          "time_usec u64, lat/lon/alt i32, eph/epv/vel/cog u16, fix_type u8, satellites_visible u8"
+         ],
+         [
+          "ATTITUDE",
+          "30",
+          "39",
+          "28",
+          "ドローン 10Hz",
+          "time_boot_ms u32, roll/pitch/yaw/rollspeed/pitchspeed/yawspeed f32"
+         ],
+         [
+          "GLOBAL_POSITION_INT",
+          "33",
+          "104",
+          "28",
+          "両機 5Hz",
+          "time_boot_ms u32, lat/lon/alt/relative_alt i32, vx/vy/vz i16, hdg u16"
+         ],
+         [
+          "SERVO_OUTPUT_RAW",
+          "36",
+          "222",
+          "21",
+          "ローバー 4Hz・ドローン 2Hz",
+          "time_usec u32, servo1〜8_raw u16, port u8"
+         ],
+         [
+          "MISSION_CURRENT",
+          "42",
+          "28",
+          "2",
+          "ドローン MISSION 中 1Hz",
+          "seq u16"
+         ],
+         [
+          "VFR_HUD",
+          "74",
+          "20",
+          "20",
+          "ドローン 4Hz",
+          "airspeed/groundspeed/alt/climb f32, heading i16, throttle u16"
+         ],
+         [
+          "VIBRATION",
+          "241",
+          "90",
+          "32",
+          "両機 2Hz",
+          "time_usec u64, vibration_x/y/z f32, clipping_0〜2 u32"
+         ],
+         [
+          "OBSTACLE_DISTANCE",
+          "330",
+          "23",
+          "158",
+          "ローバー 2Hz(LiDAR 72 本時)",
+          "time_usec u64, distances u16[72], min_distance u16, max_distance u16, sensor_type u8, increment u8"
+         ],
+         [
+          "STATUSTEXT",
+          "253",
+          "83",
+          "51",
+          "機体名義のイベント発生時",
+          "severity u8, text char[50](UTF-8 50 バイトで切り詰め)"
+         ],
+         [
+          "ESC_TELEMETRY_1_TO_4",
+          "11030",
+          "144",
+          "44",
+          "ドローン 2Hz",
+          "voltage/current/totalcurrent/rpm/count u16[4], temperature u8[4](ardupilotmega 方言)"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "11mm",
+         "15mm",
+         "11mm",
+         "28mm",
+         ""
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "MQTT ペイロード(JSON)",
+     "blocks": [
+      {
+       "h3": "ドローン(dt/…/autosim-drone-01/health)"
+      },
+      {
+       "table": {
+        "head": [
+         "項目",
+         "内容"
+        ],
+        "rows": [
+         [
+          "thing / ts / seq",
+          "モノ名 / Epoch(2026-10-07T01:00:00Z)+シミュレーション時刻の Unix ms / 送信番号"
+         ],
+         [
+          "mode / armed",
+          "モード名(大文字)/ アーム状態"
+         ],
+         [
+          "pos{lat, lon, alt}",
+          "推定位置の緯度経度(小数 7 桁)・高度 m"
+         ],
+         [
+          "battery{v, a, pct, t}",
+          "電圧・電流・残量 %・電池温度"
+         ],
+         [
+          "esc[4]{rpm, a, t, v}",
+          "ESC ごとの回転数・電流・温度・電圧"
+         ],
+         [
+          "vibe{x, y, z, clip[3]}",
+          "振動 m/s²・クリッピング回数"
+         ],
+         [
+          "features[6]",
+          "vibe_x, vibe_y, vibe_z, rpm_spread, temp_spread, throttle(1 秒窓平均、小数 3 桁)"
+         ],
+         [
+          "airborne / uptime_s",
+          "飛行中か / アームして飛行してからの秒"
+         ]
+        ],
+        "widths": [
+         "46mm",
+         ""
+        ]
+       }
+      },
+      {
+       "h3": "ローバー(dt/…/autosim-rover-01/health)"
+      },
+      {
+       "table": {
+        "head": [
+         "項目",
+         "内容"
+        ],
+        "rows": [
+         [
+          "thing / ts / seq / mode / armed",
+          "ドローンと同じ"
+         ],
+         [
+          "pos{lat, lon}",
+          "推定位置"
+         ],
+         [
+          "battery{v, a, pct}",
+          "電圧・電流・残量 %"
+         ],
+         [
+          "speed / wheel{rpm} / motor{t, a}",
+          "速度・車輪回転数・モーター温度と電流"
+         ],
+         [
+          "vibe{x, y, z}",
+          "振動"
+         ],
+         [
+          "features[4]",
+          "vibe_z, speed, motor_temp_rise, esc_current"
+         ],
+         [
+          "airborne / uptime_s",
+          "速度 0.3m/s 超か / 走行時間"
+         ]
+        ],
+        "widths": [
+         "46mm",
+         ""
+        ]
+       }
+      },
+      {
+       "h3": "その他の JSON"
+      },
+      {
+       "table": {
+        "head": [
+         "種類",
+         "形式"
+        ],
+        "rows": [
+         [
+          "ルール出力",
+          "SELECT の結果。既定 SQL では元のペイロード全項目+thing_from_topic(topic(4))+ingest_ts(timestamp())"
+         ],
+         [
+          "InvokeEndpoint 要求",
+          "POST /endpoints/<名前>/invocations、Content-Type/Accept: application/json、本文 {\"instances\":[{\"features\":[…]}]}"
+         ],
+         [
+          "InvokeEndpoint 応答",
+          "HTTP/1.1 200、x-Amzn-Invoked-Production-Variant: AllTraffic、本文 {\"scores\":[{\"score\":値}]}"
+         ],
+         [
+          "指令(cmd/…/alert)",
+          "session-id, res-topic, type=\"health-alert\", action(RTL/HOLD/NONE), score, threshold, consecutive, model_version, inference(cloud/edge)"
+         ],
+         [
+          "応答(cmd/…/res)",
+          "session-id, status=\"accepted\", executed"
+         ],
+         [
+          "推論結果(dt/…/inference)",
+          "thing, ts, score, threshold, model(エッジ推論時に報告)"
+         ],
+         [
+          "シャドウ",
+          "state.desired{inference, telemetry_hz}、state.reported{firmware \"1.4.2\", inference, model_version, health, edge_component, last_score}、version、timestamp"
+         ],
+         [
+          "接続イベント",
+          "$aws/events/presence/connected|disconnected/<モノ名>: {clientId, eventType}"
+         ]
+        ],
+        "widths": [
+         "40mm",
+         ""
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "トピック・キーの命名",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "種類",
+         "形式"
+        ],
+        "rows": [
+         [
+          "テレメトリ",
+          "dt/autosim/field-a/<モノ名>/health(Basic Ingest 時は $aws/rules/autosim_health/dt/autosim/field-a/<モノ名>/health)"
+         ],
+         [
+          "指令 / 応答",
+          "cmd/autosim/field-a/<モノ名>/alert / cmd/autosim/field-a/<モノ名>/res"
+         ],
+         [
+          "推論結果",
+          "dt/autosim/field-a/<モノ名>/inference"
+         ],
+         [
+          "シャドウ更新",
+          "$aws/things/<モノ名>/shadow/update"
+         ],
+         [
+          "S3 キー",
+          "autosim-datalake/YYYY/MM/dd/HH/autosim-health-stream-1-YYYY-MM-dd-HH-mm-ss-<GUID 先頭 8 文字>(UTC)"
+         ],
+         [
+          "モデル成果物",
+          "s3://autosim-ml-artifacts/<ジョブ名>/output/model.tar.gz(ジョブ名 autosim-rcf-<drone|rover>-yyyyMMdd-HHmmss)"
+         ]
+        ],
+        "widths": [
+         "30mm",
+         ""
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "出力ファイル(--shots)",
+     "blocks": [
+      {
+       "p": "PNG(ウィンドウ全体 1600×980 を DrawToBitmap で描画)。ファイル名と撮影条件は付録 B に示す。既存の docs\\screenshots の 17 枚はこの機能で作成されたものである。"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "外部インターフェース",
+   "sections": [
+    {
+     "title": "コマンドライン引数",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "引数",
+         "値",
+         "動作",
+         "既定・注意"
+        ],
+        "rows": [
+         [
+          "--scenario",
+          "シナリオ ID",
+          "起動時に読み込むシナリオを指定。ID: drone-mission / rover-avoid / coop-scout / failsafe / free / aws-ml",
+          "一致しなければシナリオ①(drone-mission)。Program.cs のコメントには aws-ml の記載が無いが、Scenarios.All から探すため指定できる"
+         ],
+         [
+          "--shots",
+          "出力先フォルダー(省略可)",
+          "表示直後に 17 枚を撮影して PNG 保存し、フォームを閉じて終了",
+          "省略時 docs/screenshots(カレントディレクトリ基準)。フォルダーは自動作成"
+         ]
+        ],
+        "widths": [
+         "22mm",
+         "28mm",
+         "",
+         "56mm"
+        ]
+       }
+      },
+      {
+       "p": "起動.cmd はカレントを自身の場所に移し、dist\\AutoSim.exe を start で起動して引数(%*)をそのまま渡す。"
+      }
+     ]
+    },
+    {
+     "title": "外部システム・サービス",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "相手",
+         "方向",
+         "内容"
+        ],
+        "rows": [
+         [
+          "既定ブラウザ",
+          "出力",
+          "解説タブ本文の URL をクリックすると Process.Start(UseShellExecute)で開く。失敗は無視"
+         ],
+         [
+          "ファイルシステム",
+          "出力",
+          "--shots の PNG のみ"
+         ],
+         [
+          "MAVLink(地上局・機体)",
+          "なし",
+          "フレームはメモリ上で生成・解析・表示するのみで、シリアル/UDP/TCP の送受信はない"
+         ],
+         [
+          "AWS(IoT Core・Firehose・S3・SageMaker・Lambda・Greengrass)",
+          "なし",
+          "AwsCloud が仕様に沿って模擬する。SDK・資格情報・ネットワーク通信はない。表示上のリージョンは ap-northeast-1、X.509/TLS 8883 は説明文のみ"
+         ],
+         [
+          "DB",
+          "なし",
+          "使用しない"
+         ]
+        ],
+        "widths": [
+         "50mm",
+         "16mm",
+         ""
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "内部 API(Core の公開操作)",
+     "blocks": [
+      {
+       "p": "画面とテストが Core に対して使う主な操作を示す(HTTP 等の API エンドポイントは無い)。"
+      },
+      {
+       "table": {
+        "head": [
+         "クラス",
+         "操作",
+         "内容"
+        ],
+        "rows": [
+         [
+          "Simulation",
+          "Advance(秒) / Step() / Load(シナリオ) / RequestStart() / Log()",
+          "時間の進行・初期化・開始要求・イベント記録"
+         ],
+         [
+          "DroneAutopilot",
+          "Arm / Disarm / CmdTakeoff / CmdMission / CmdHold / CmdReturn / CmdLand / PreflightCheck / RemoteCommand(\"RTL\")",
+          "ドローンの操作"
+         ],
+         [
+          "RoverAutopilot",
+          "Arm / Disarm / CmdAuto / CmdHold / CmdRtl / Replan / ReceiveObstacle / RemoteCommand(\"HOLD\")",
+          "ローバーの操作"
+         ],
+         [
+          "AwsCloud",
+          "SetRuleSql / SetFirehose / StartTraining / DeployEndpoint / DeployEdge / ResetAlert / TelemetryTopic",
+          "AWS 模擬の操作(戻り値はエラー文または null)"
+         ],
+         [
+          "Mavlink",
+          "BuildFrame / Parse / EncodePayload / DecodePayload / Crc / CrcAccumulate",
+          "MAVLink 2 の組立・解析"
+         ],
+         [
+          "MqttTopic / IotSqlRule",
+          "ValidatePublish / Matches / Evaluate",
+          "トピック検証・照合・SQL 評価"
+         ],
+         [
+          "RandomCutForest",
+          "Train / Score / ReservoirSample",
+          "異常検知"
+         ],
+         [
+          "OccupancyGrid",
+          "MarkPoint / MarkObstacle / Plan / PathBlocked / LineFree",
+          "占有格子と A*"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "",
+         "44mm"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "処理仕様",
+   "sections": [
+    {
+     "title": "実行ループ",
+     "blocks": [
+      {
+       "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 900 440\" width=\"100%\" font-family=\"Yu Gothic UI, Meiryo, sans-serif\"><defs><marker id=\"ah\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0,0 L10,5 L0,10 z\" fill=\"#5b6b7b\"/></marker></defs><rect x=\"0\" y=\"0\" width=\"900\" height=\"440\" fill=\"#ffffff\"/><rect x=\"10\" y=\"20\" width=\"200\" height=\"64\" rx=\"6\" fill=\"#eef3fa\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"18\" y=\"38\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">UI タイマー(33ms)</text><text x=\"18\" y=\"56\" font-size=\"11\" fill=\"#3e4c59\">経過実時間 × 速度倍率</text><text x=\"18\" y=\"71\" font-size=\"11\" fill=\"#3e4c59\">→ Simulation.Advance()</text><rect x=\"10\" y=\"104\" width=\"200\" height=\"64\" rx=\"6\" fill=\"#eef3fa\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"18\" y=\"122\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">Advance(秒)</text><text x=\"18\" y=\"140\" font-size=\"11\" fill=\"#3e4c59\">1 回あたり最大 0.5 秒を積算</text><text x=\"18\" y=\"155\" font-size=\"11\" fill=\"#3e4c59\">Dt = 2.5ms ごとに Step()</text><line x1=\"110\" y1=\"84\" x2=\"110\" y2=\"102\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#ah)\"/><rect x=\"260\" y=\"20\" width=\"420\" height=\"40\" rx=\"6\" fill=\"#edf6f0\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"268\" y=\"38\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">① 風の更新</text><text x=\"420\" y=\"45\" font-size=\"10.5\" fill=\"#52606d\" text-anchor=\"start\">平均風+突風(一次遅れ)</text><line x1=\"470\" y1=\"60\" x2=\"470\" y2=\"66\" stroke=\"#5b6b7b\" stroke-width=\"1.2\" marker-end=\"url(#ah)\"/><rect x=\"260\" y=\"66\" width=\"420\" height=\"40\" rx=\"6\" fill=\"#f6faf7\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"268\" y=\"84\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">② ドローン Step</text><text x=\"420\" y=\"91\" font-size=\"10.5\" fill=\"#52606d\" text-anchor=\"start\">センサー→推定→フェイルセーフ→誘導→制御→物理</text><line x1=\"470\" y1=\"106\" x2=\"470\" y2=\"112\" stroke=\"#5b6b7b\" stroke-width=\"1.2\" marker-end=\"url(#ah)\"/><rect x=\"260\" y=\"112\" width=\"420\" height=\"40\" rx=\"6\" fill=\"#edf6f0\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"268\" y=\"130\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">③ ローバー Step</text><text x=\"420\" y=\"137\" font-size=\"10.5\" fill=\"#52606d\" text-anchor=\"start\">センサー→LiDAR→フェイルセーフ→Pure Pursuit→物理</text><line x1=\"470\" y1=\"152\" x2=\"470\" y2=\"158\" stroke=\"#5b6b7b\" stroke-width=\"1.2\" marker-end=\"url(#ah)\"/><rect x=\"260\" y=\"158\" width=\"420\" height=\"40\" rx=\"6\" fill=\"#f6faf7\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"268\" y=\"176\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">④ 状態監視センサー</text><text x=\"420\" y=\"183\" font-size=\"10.5\" fill=\"#52606d\" text-anchor=\"start\">推力効率・電池劣化を物理へ反映、振動→IMU 雑音</text><line x1=\"470\" y1=\"198\" x2=\"470\" y2=\"204\" stroke=\"#5b6b7b\" stroke-width=\"1.2\" marker-end=\"url(#ah)\"/><rect x=\"260\" y=\"204\" width=\"420\" height=\"40\" rx=\"6\" fill=\"#edf6f0\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"268\" y=\"222\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">⑤ AWS 模擬 Step</text><text x=\"420\" y=\"229\" font-size=\"10.5\" fill=\"#52606d\" text-anchor=\"start\">予約処理・1Hz 送信・Firehose・学習・エンドポイント</text><line x1=\"470\" y1=\"244\" x2=\"470\" y2=\"250\" stroke=\"#5b6b7b\" stroke-width=\"1.2\" marker-end=\"url(#ah)\"/><rect x=\"260\" y=\"250\" width=\"420\" height=\"40\" rx=\"6\" fill=\"#f6faf7\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"268\" y=\"268\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">⑥ シナリオ</text><text x=\"420\" y=\"275\" font-size=\"10.5\" fill=\"#52606d\" text-anchor=\"start\">開始要求(1.5 秒以降)→AutoStart、以後 Tick</text><line x1=\"470\" y1=\"290\" x2=\"470\" y2=\"296\" stroke=\"#5b6b7b\" stroke-width=\"1.2\" marker-end=\"url(#ah)\"/><rect x=\"260\" y=\"296\" width=\"420\" height=\"40\" rx=\"6\" fill=\"#edf6f0\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"268\" y=\"314\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">⑦ 協調(③のみ)</text><text x=\"420\" y=\"321\" font-size=\"10.5\" fill=\"#52606d\" text-anchor=\"start\">0.2 秒ごと空撮検出 → 0.3 秒後ローバーへ</text><line x1=\"470\" y1=\"336\" x2=\"470\" y2=\"342\" stroke=\"#5b6b7b\" stroke-width=\"1.2\" marker-end=\"url(#ah)\"/><rect x=\"260\" y=\"342\" width=\"420\" height=\"40\" rx=\"6\" fill=\"#f6faf7\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"268\" y=\"360\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">⑧ テレメトリ</text><text x=\"420\" y=\"367\" font-size=\"10.5\" fill=\"#52606d\" text-anchor=\"start\">MAVLink フレームを周期ごとに生成</text><line x1=\"470\" y1=\"382\" x2=\"470\" y2=\"388\" stroke=\"#5b6b7b\" stroke-width=\"1.2\" marker-end=\"url(#ah)\"/><rect x=\"260\" y=\"388\" width=\"420\" height=\"40\" rx=\"6\" fill=\"#edf6f0\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"268\" y=\"406\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">⑨ 記録</text><text x=\"420\" y=\"413\" font-size=\"10.5\" fill=\"#52606d\" text-anchor=\"start\">20Hz で 30 系列・0.25 秒ごとに軌跡</text><line x1=\"210\" y1=\"136\" x2=\"256\" y2=\"40\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#ah)\"/><rect x=\"720\" y=\"160\" width=\"170\" height=\"110\" rx=\"6\" fill=\"#fbf7ee\" stroke=\"#b8a37a\" stroke-width=\"1.2\"/><text x=\"728\" y=\"178\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">画面の再描画</text><text x=\"728\" y=\"196\" font-size=\"11\" fill=\"#3e4c59\">地図: 毎回</text><text x=\"728\" y=\"211\" font-size=\"11\" fill=\"#3e4c59\">計器: 毎回</text><text x=\"728\" y=\"226\" font-size=\"11\" fill=\"#3e4c59\">グラフ: 2 回に 1 回</text><text x=\"728\" y=\"241\" font-size=\"11\" fill=\"#3e4c59\">ブロック図: 3 回に 1 回</text><text x=\"728\" y=\"256\" font-size=\"11\" fill=\"#3e4c59\">MAVLink: 6 回に 1 回</text><line x1=\"680\" y1=\"215\" x2=\"718\" y2=\"215\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" stroke-dasharray=\"5,4\" marker-end=\"url(#ah)\"/></svg>",
+       "cap": "1 ステップの処理順序",
+       "desc": "UI タイマー(33ms)ごとに経過実時間×速度倍率だけ Advance し、2.5ms(400Hz)の固定刻みで Step を繰り返す。Step は風→ドローン→ローバー→状態監視→AWS→シナリオ→協調→テレメトリ→記録の順に処理する。画面はタブごとの間引きで再描画する。"
+      },
+      {
+       "ul": [
+        "Advance は 1 回の呼び出しで最大 0.5 秒分だけ積算し、余りは次回へ持ち越す。",
+        "fps は 1 秒ごとのフレーム数、計算時間は Advance に掛かった ms をステータスバーに表示する。",
+        "AWS連携タブ内は、センサーのグラフ 2 回に 1 回、MQTT 6 回に 1 回、ルール・S3/学習・推論/シャドウ 10 回に 1 回再描画する。"
+       ]
+      }
+     ]
+    },
+    {
+     "title": "ドローンの物理モデル",
+     "break": true,
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "項目",
+         "式・値"
+        ],
+        "rows": [
+         [
+          "機体諸元",
+          "質量 1.5kg・アーム長 0.225m・最大推力 8.5N/モーター・モーター時定数 0.03s・反トルク係数 0.016m・慣性 Ixx=Iyy=0.015, Izz=0.028kg·m²・抗力 XY 0.25, Z 0.4N/(m/s)・モーター最大電流 15A。ホバー推力比 = m·g/4/Tmax ≒ 0.43"
+         ],
+         [
+          "モーター配置(Quad X)",
+          "M1 45°(右前)CCW・M2 225°(左後)CCW・M3 315°(左前)CW・M4 135°(右後)CW"
+         ],
+         [
+          "モーター",
+          "出力 = 一次遅れ(指令, τ)。故障時は指令 0。推力_i = 出力_i × 8.5 × 推力効率_i(推力は指令に線形)"
+         ],
+         [
+          "トルク",
+          "τx = Σ −y_i·T_i、τy = Σ x_i·T_i、τz = Σ spin_i·0.016·T_i"
+         ],
+         [
+          "並進",
+          "a = (R(φ,θ,ψ)·[0,0,−ΣT] + 抗力)/m + [0,0,g]、抗力 = −k·v_rel − 0.04·|v_rel|·v_rel(v_rel = 速度 − 風)"
+         ],
+         [
+          "回転",
+          "オイラーの運動方程式(ジャイロ項・角速度減衰込み)→ オイラー角の運動学で積分"
+         ],
+         [
+          "電流",
+          "Σ 15·出力_i^1.5 + 0.6A(FC 等)"
+         ],
+         [
+          "接地・墜落",
+          "推力が重量に届かない間は接地。接地時に降下速度 >3m/s または傾き >60° で墜落、飛行中に傾き >100° で墜落、障害物の高さ未満でアーム長+0.12m 以内に入ると接触で墜落"
+         ]
+        ],
+        "widths": [
+         "34mm",
+         ""
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "ドローンのカスケード制御とミキサー",
+     "blocks": [
+      {
+       "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 900 190\" width=\"100%\" font-family=\"Yu Gothic UI, Meiryo, sans-serif\"><defs><marker id=\"ah\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0,0 L10,5 L0,10 z\" fill=\"#5b6b7b\"/></marker></defs><rect x=\"0\" y=\"0\" width=\"900\" height=\"190\" fill=\"#ffffff\"/><rect x=\"10\" y=\"30\" width=\"132\" height=\"56\" rx=\"6\" fill=\"#eef3fa\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"18\" y=\"48\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">位置 P</text><text x=\"18\" y=\"66\" font-size=\"11\" fill=\"#3e4c59\">50Hz</text><line x1=\"142\" y1=\"58\" x2=\"156\" y2=\"58\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#ah)\"/><rect x=\"156\" y=\"30\" width=\"132\" height=\"56\" rx=\"6\" fill=\"#eef3fa\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"164\" y=\"48\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">速度 PID</text><text x=\"164\" y=\"66\" font-size=\"11\" fill=\"#3e4c59\">50Hz</text><line x1=\"288\" y1=\"58\" x2=\"302\" y2=\"58\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#ah)\"/><rect x=\"302\" y=\"30\" width=\"132\" height=\"56\" rx=\"6\" fill=\"#eef3fa\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"310\" y=\"48\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">加速度→傾き・推力</text><text x=\"310\" y=\"66\" font-size=\"11\" fill=\"#3e4c59\">50Hz</text><line x1=\"434\" y1=\"58\" x2=\"448\" y2=\"58\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#ah)\"/><rect x=\"448\" y=\"30\" width=\"132\" height=\"56\" rx=\"6\" fill=\"#fbf1e6\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"456\" y=\"48\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">姿勢 P</text><text x=\"456\" y=\"66\" font-size=\"11\" fill=\"#3e4c59\">400Hz</text><line x1=\"580\" y1=\"58\" x2=\"594\" y2=\"58\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#ah)\"/><rect x=\"594\" y=\"30\" width=\"132\" height=\"56\" rx=\"6\" fill=\"#fbf1e6\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"602\" y=\"48\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">角速度 PID</text><text x=\"602\" y=\"66\" font-size=\"11\" fill=\"#3e4c59\">400Hz</text><line x1=\"726\" y1=\"58\" x2=\"740\" y2=\"58\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#ah)\"/><rect x=\"740\" y=\"30\" width=\"132\" height=\"56\" rx=\"6\" fill=\"#fbf1e6\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"748\" y=\"48\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">ミキサー</text><text x=\"748\" y=\"66\" font-size=\"11\" fill=\"#3e4c59\">400Hz</text><rect x=\"740\" y=\"120\" width=\"150\" height=\"56\" rx=\"6\" fill=\"#edf6f0\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"748\" y=\"138\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">ESC・モーター</text><text x=\"748\" y=\"156\" font-size=\"11\" fill=\"#3e4c59\">一次遅れ τ=30ms</text><line x1=\"815\" y1=\"86\" x2=\"815\" y2=\"118\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#ah)\"/><rect x=\"520\" y=\"120\" width=\"180\" height=\"56\" rx=\"6\" fill=\"#f4f6f8\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"528\" y=\"138\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">機体の物理と風</text><text x=\"528\" y=\"156\" font-size=\"11\" fill=\"#3e4c59\">並進・オイラー方程式</text><line x1=\"740\" y1=\"148\" x2=\"702\" y2=\"148\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#ah)\"/><rect x=\"240\" y=\"120\" width=\"240\" height=\"56\" rx=\"6\" fill=\"#f3effa\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"248\" y=\"138\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">センサー → 推定器</text><text x=\"248\" y=\"156\" font-size=\"11\" fill=\"#3e4c59\">IMU 予測・GPS 10Hz・気圧 20Hz</text><line x1=\"520\" y1=\"148\" x2=\"482\" y2=\"148\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#ah)\"/><polyline points=\"240,148 20,148 20,90\" fill=\"none\" stroke=\"#8a72b8\" stroke-width=\"1.5\" stroke-dasharray=\"5,4\" marker-end=\"url(#ah)\"/><text x=\"30\" y=\"170\" font-size=\"10.5\" fill=\"#6b52a0\" text-anchor=\"start\">推定位置・速度を位置/速度ループへフィードバック</text><text x=\"10\" y=\"20\" font-size=\"11\" fill=\"#1f2933\" text-anchor=\"start\">外側 2 ループ(青)は 0.02 秒ごと、内側(橙)は毎ステップ 2.5ms。姿勢は真値+0.2°の雑音を使う</text></svg>",
+       "cap": "ドローンのカスケード制御",
+       "desc": "位置 P・速度 PID・加速度→傾き/推力変換を 50Hz、姿勢 P・角速度 PID・ミキサーを 400Hz で回し、推定器の位置・速度をフィードバックする。"
+      },
+      {
+       "table": {
+        "head": [
+         "段",
+         "式・既定値"
+        ],
+        "rows": [
+         [
+          "① 位置 P(50Hz)",
+          "v_sp = PosP(0.95)·e_xy、Z は PosZP(1.0)·e_z、水平は min(速度制限, 6m/s) に制限、Z は −3(上昇)〜+1.5(降下)m/s"
+         ],
+         [
+          "② 速度 PID",
+          "N/E: Kp1.8 Ki0.4 Kd0.2 積分上限 2.5 出力上限 6、D: Kp4.0 Ki2.0 Kd0 積分上限 4 出力上限 8 → 加速度目標"
+         ],
+         [
+          "③ 加速度→傾き・推力",
+          "vert = max(g − a_D, 0.3g)、pitch_sp = −atan2(a_fwd, vert)、roll_sp = atan2(a_right·cos(pitch_sp), vert)、±最大傾斜 35°。推力 = m·vert / max(0.5, cosφ·cosθ) を 0.08〜0.95×4×Tmax に制限"
+         ],
+         [
+          "④ 姿勢 P(400Hz)",
+          "角速度目標 = AttP(6.5)·角度誤差(±220°/s)、ヨーは YawP(2.8)·誤差(±90°/s)。オイラー角速度→機体角速度に変換"
+         ],
+         [
+          "⑤ 角速度 PID",
+          "ロール/ピッチ: Kp16 Ki8 Kd0.12 積分上限 30 出力上限 200 D フィルタ 30Hz、ヨー: 4/1/0/3/30/30Hz。トルク = 角加速度目標 × 慣性"
+         ],
+         [
+          "⑥ ミキサー",
+          "u_i = [T/4 − τx/(4a)·sgn(y_i) + τy/(4a)·sgn(x_i) + k·τz/(4·kM)·spin_i]/Tmax(a = アーム長/√2)。1 回目 k=1、0〜1 を外れたら k=0.2(ヨーを削る)、それでも外れれば全体をシフト。飽和フラグは角速度 PID の積分停止に使う"
+         ],
+         [
+          "アーム直後",
+          "接地中 HOLD で目標高度が地上なら全モーター 0.08(アイドル回転)"
+         ]
+        ],
+        "widths": [
+         "36mm",
+         ""
+        ]
+       }
+      },
+      {
+       "h3": "PID 共通仕様"
+      },
+      {
+       "p": "出力 = P + I + D + FF を出力上限で制限。積分は ±積分上限でクランプし、下流が飽和中は積分を止める(ただし誤差の符号が積分と逆なら積分する)。D は測定値の微分に一次ローパス(α = dt/(dt + 1/(2π·fc)))を掛け、目標値ステップで跳ねない。"
+      }
+     ]
+    },
+    {
+     "title": "状態推定とセンサー",
+     "break": true,
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "要素",
+         "仕様"
+        ],
+        "rows": [
+         [
+          "推定器",
+          "軸ごと(N・E・D)の線形カルマンフィルタ(状態 = 位置・速度、入力 = 加速度)。予測: P += V·dt + ½a·dt²、V += a·dt、過程雑音 q = 0.35²(連続白色加速度の離散化)。初期共分散 位置 25・速度 4"
+         ],
+         [
+          "観測更新",
+          "検定比 = イノベーション²/(ゲート²·S)、ゲート 5σ。比 >1 なら棄却(GPS は棄却回数を加算)"
+         ],
+         [
+          "GPS 融合",
+          "Fix≥3 のみ。位置 R = EPH²×0.25、速度 R = 0.25(EPH>2m)/0.01。位置が棄却されたら速度も使わない。ローバーは気圧を使わず GPS の高度を使う"
+         ],
+         [
+          "気圧融合",
+          "R = 0.25(ドローンのみ)"
+         ],
+         [
+          "静止時",
+          "地上で静止中は速度 0 の観測(R=0.0004)で拘束"
+         ],
+         [
+          "健全性",
+          "水平σ > 破綻しきい値(ドローン 5m・ローバー 4m)で Failed、水平σ > 2m または GPS 無し 1 秒超で Degraded、それ以外 Good"
+         ],
+         [
+          "GPS",
+          "10Hz。誤差 = 1 次 Gauss-Markov バイアス(τ30 秒)+白色雑音。正常 EPH 0.8m/EPV 1.4m・衛星 14±1・Fix 3、RTK(ローバー)EPH 0.05/EPV 0.08・Fix 6、精度低下 EPH 4.5/EPV 7・衛星 5・2% の確率で 15m ジャンプ、喪失 Fix 0・衛星 0・EPH 99"
+         ],
+         [
+          "気圧計",
+          "20Hz、σ0.25m の雑音+ランダムウォークのドリフト"
+         ],
+         [
+          "IMU",
+          "NED 加速度+ランダムウォークバイアス+白色雑音(ドローン σ = 0.25 + 0.02×max(振動X, 振動Y)、ローバー 0.2)"
+         ],
+         [
+          "姿勢",
+          "推定しない(真値+0.2°の雑音を制御に使う)"
+         ],
+         [
+          "LiDAR",
+          "水平 360°・72 本(5° 刻み)・最大 12m・10Hz・距離雑音 σ2cm(最小 0.05m)。故障時はスキャン空"
+         ],
+         [
+          "電池",
+          "端子電圧 = OCV(残量)×セル数 − 電流×内部抵抗。OCV は 0%3.27V〜100%4.20V の 12 点区分線形。ドローン 4S 5000mAh 0.035Ω、ローバー 2S 3000mAh 0.04Ω。非アーム時の消費 ドローン 0.6A・ローバー 0.3A"
+         ],
+         [
+          "風",
+          "平均風(吹いてくる方向の逆向き)+突風(一次遅れ τ2 秒・σ = 0.35×風速、鉛直は 0.3 倍)"
+         ]
+        ],
+        "widths": [
+         "26mm",
+         ""
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "ドローンのモード・ミッション・フェイルセーフ",
+     "break": true,
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "モード",
+         "遷移条件・動作"
+        ],
+        "rows": [
+         [
+          "Disarmed",
+          "ARM(アーム前チェック合格)→ Hold。離陸・MISSION も未アームならアームを試みる"
+         ],
+         [
+          "Takeoff",
+          "その場で TakeoffAlt(10m)へ。目標 −0.5m に達したら Hold"
+         ],
+         [
+          "Hold",
+          "保持点で位置保持(段階「位置保持」)"
+         ],
+         [
+          "Mission",
+          "項目を順に実行。全項目終了で Hold。RTL 項目で Return、LAND 項目で Land"
+         ],
+         [
+          "Return",
+          "段階 0: 帰還高度 max(30m, 現高度)まで上昇(ホーム 3m 以内なら段階 2 へ)→ 段階 1: ホーム上空へ直線追従 → 段階 2: 10m まで降下 → Land"
+         ],
+         [
+          "Land",
+          "降下速度 8m 超 1.5m/s・以下 0.7m/s。水平は着陸点へ戻す(推定破綻時は水平速度 0 指令のみ)。接地 1 秒超で Disarmed"
+         ],
+         [
+          "Crashed",
+          "物理で墜落を検知するとモーター停止。以後操作不可"
+         ]
+        ],
+        "widths": [
+         "22mm",
+         ""
+        ]
+       }
+      },
+      {
+       "table": {
+        "head": [
+         "ミッション項目",
+         "動作"
+        ],
+        "rows": [
+         [
+          "NAV_TAKEOFF",
+          "開始点の上空(地上離陸中)/ホーム上空へ指定高度。高度 −0.5m で次へ"
+         ],
+         [
+          "NAV_WAYPOINT",
+          "区間追従: 区間上の最近点から前方 max(4, v/PosP+1)m を目標点に置く(キャロット追従)。速度 = min(巡航, √(2×1.2×距離)+0.3)。3m 以上離れていれば機首を WP へ。到達半径 2m、HoldS 秒待機して次へ"
+         ],
+         [
+          "NAV_RETURN_TO_LAUNCH / NAV_LAND",
+          "Return / Land へ"
+         ],
+         [
+          "DO_JUMP",
+          "N = ジャンプ先の項目番号(0 始まり)、E = 繰り返し回数(負は無限)。回数に達したら次へ"
+         ]
+        ],
+        "widths": [
+         "40mm",
+         ""
+        ]
+       }
+      },
+      {
+       "table": {
+        "head": [
+         "フェイルセーフ",
+         "条件",
+         "動作(重さ)"
+        ],
+        "rows": [
+         [
+          "RC 信号喪失",
+          "0.5 秒継続",
+          "飛行中 RETURN(2)/地上なら即 Disarm"
+         ],
+         [
+          "電池",
+          "残量 <20% / <10% / <5%",
+          "警告ログ 1 回 / RETURN(2)/ LAND(3)"
+         ],
+         [
+          "GPS",
+          "喪失・精度低下",
+          "警告ログ(Critical/Warning)"
+         ],
+         [
+          "位置推定破綻",
+          "健全性 Failed かつ飛行中",
+          "LAND(3)"
+         ],
+         [
+          "ジオフェンス",
+          "ホームからの水平距離 > 半径 または 高度 > 最大高度",
+          "RETURN(2)(逸脱ごとに 1 回)"
+         ],
+         [
+          "遠隔指令(AWS)",
+          "action=RTL",
+          "RETURN(地上ならディスアーム)。RTL 以外は警告ログのみ"
+         ]
+        ],
+        "widths": [
+         "30mm",
+         "54mm",
+         ""
+        ]
+       }
+      },
+      {
+       "p": "フェイルセーフはレベル(1 警告・2 RETURN・3 LAND)が現在より重い場合だけ発動し、軽い動作へは戻らない。"
+      }
+     ]
+    },
+    {
+     "title": "ローバーの走行制御",
+     "break": true,
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "要素",
+         "式・値"
+        ],
+        "rows": [
+         [
+          "車両諸元",
+          "ホイールベース L 0.33m・全長 0.50m・全幅 0.28m・最大舵角 28°・操舵速度 500°/s・最大加速 4.5m/s²・最大減速 6.0・抵抗 0.5/s・転がり 0.25m/s²・摩擦係数 0.8・最大電流 35A"
+         ],
+         [
+          "自転車モデル",
+          "dN/dt = v·cosψ、dE/dt = v·sinψ、dψ/dt = v/L·tanδ。|dψ/dt| > μg/|v| なら頭打ち(横滑り表示)。横加速度 = v·dψ/dt"
+         ],
+         [
+          "PWM",
+          "1500 + 400×指令(−1〜1)= 1100〜1900µs(操舵 CH1・スロットル CH3)"
+         ],
+         [
+          "衝突",
+          "車体中心(後輪軸から L/2 前)で半径 0.5·√(全長²+全幅²)·0.8 以内に障害物、または演習場外で停止"
+         ],
+         [
+          "Pure Pursuit",
+          "Ld = clamp(0.6·v + 1.5, 1.5, 6)m。経路上の最近点から経路に沿って Ld 進んだ点を注視点とし、κ = 2x/l²(x = 注視点の横ずれ、l² ≥ 0.25)、δ = atan(L·κ)、操舵指令 = δ/28°"
+         ],
+         [
+          "速度計画",
+          "min(巡航 3m/s, √(3/|κ|), 最終目標では √(2×1.5×残距離)+0.2, 注視点が後方なら 0.8, 前方の空きに応じ √(2×3×(空き−0.5)), 最寄り障害物 1.6m 未満なら 1.2)。前方の空き <0.4m で緊急停止(全制動)"
+         ],
+         [
+          "速度 PID",
+          "Kp0.35 Ki0.5 Kd0 積分上限 0.3 出力上限 1、FF = (0.5·v_sp + 0.25)/4.5"
+         ],
+         [
+          "前方の空き",
+          "LiDAR 点のうち、現在の舵角の円弧(横ずれ κx²/2)から車幅/2+0.2m 以内の帯にある前方点の最短距離 −(L/2+全長/2)"
+         ],
+         [
+          "立ち往生",
+          "目標速度 <0.1 かつ停止が 2 秒続いたら 1.2 秒後退(舵を逆)して再計画"
+         ],
+         [
+          "HOLD",
+          "速度 >0.05m/s なら制動 −0.6、舵 0"
+         ],
+         [
+          "WP",
+          "到達半径 1.5m。巡回設定時は最後の後 WP1 へ。全到達で HOLD。RTL はホーム到着で HOLD"
+         ]
+        ],
+        "widths": [
+         "26mm",
+         ""
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "占有格子と A* 経路計画",
+     "blocks": [
+      {
+       "ul": [
+        "格子: セル 0.5m、演習場 ±100m で 400×400。セルの値は Free / Prior(事前地図)/ Lidar / Drone。描画用に膨張前の検出点(Raw)も保持し、変化のたびに Version を加算。",
+        "膨張: 障害物を 0.9m(車体半径+余裕)膨張して登録し、車体を点として計画する。既知障害物(PreKnown)はリセット時に Prior として登録。",
+        "A*: 8 近傍(斜め √2)、オクタイル距離ヒューリスティック、斜め移動時の角のすり抜け禁止。開始・目標セルが塞がれていれば半径 30 セル以内の最寄り空きセルから探索。到達不能なら null(→「経路計画失敗」→HOLD)。",
+        "平滑化: 視線が通る(LineFree: 0.25m 刻みで走査)最も遠い点まで飛ばす。",
+        "再計画: LiDAR 更新(10Hz)で地図が変わり、残り経路が塞がれたとき(再計画後 0.4 秒は抑止)。同じ理由のログは 2 秒に 1 回へ間引き。"
+       ]
+      }
+     ]
+    },
+    {
+     "title": "ローバーのフェイルセーフ",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "条件",
+         "動作"
+        ],
+        "rows": [
+         [
+          "RC 信号喪失が 1.5 秒継続",
+          "HOLD"
+         ],
+         [
+          "電圧 < 7.0V(3.5V/セル)が 10 秒継続",
+          "RTL"
+         ],
+         [
+          "LiDAR 故障",
+          "AUTO/RTL 中なら HOLD(ログ「障害物回避不能」)"
+         ],
+         [
+          "位置推定破綻(σ > 4m)",
+          "AUTO/RTL 中なら HOLD"
+         ],
+         [
+          "遠隔指令(AWS)action=HOLD",
+          "AUTO/RTL 中なら HOLD。HOLD 以外は警告ログのみ"
+         ],
+         [
+          "衝突検知",
+          "Crashed(停止)"
+         ]
+        ],
+        "widths": [
+         "70mm",
+         ""
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "協調(シナリオ③)",
+     "blocks": [
+      {
+       "p": "0.2 秒ごとに、ドローンが接地しておらず高度 5m 超なら、撮影半径 = 高度 × tan(35°)(画角 70° の半分)内の未検出障害物を検出する。位置にはドローン自身の推定誤差+σ0.3m の画像処理誤差を加える。0.3 秒後にローバーの地図へ Drone として形状ごと登録し、AUTO/RTL 中で経路が塞がれれば再計画する。ローバーは、ドローンが MISSION 中にミッションの 1 つ目の WP を通過した(MissionIndex ≥ 2)時点で自動発進する(シナリオの Tick)。"
+      }
+     ]
+    },
+    {
+     "title": "状態監視センサーと故障モデル",
+     "break": true,
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "項目",
+         "式・値"
+        ],
+        "rows": [
+         [
+          "ドローン ESC",
+          "電流_i = 15·u^1.5·(1+0.35·軸受劣化)、回転数 = 920KV×電圧×u×0.82(雑音 0.4%)、温度 = 真値+σ0.3 を 1℃ に丸め、10Hz 更新"
+         ],
+         [
+          "ドローン温度",
+          "損失 = I²×0.06 + (0.4+6·軸受劣化)×rpm/10000、熱抵抗 8K/W・熱容量 8J/K。電池温度も I²R で上昇"
+         ],
+         [
+          "ドローン振動",
+          "プロペラ損傷: 120·損傷·(rpm/10⁴)²、軸受: 6·劣化·(rpm/10⁴)。基礎振動(飛行中 XY 2.5+7·thr、Z 3.5+9·thr)と突風成分を二乗和平方根、雑音 6%。3σ が 16G を超えるとクリップ計数"
+         ],
+         [
+          "推力効率",
+          "1 − 0.30×プロペラ損傷度(物理モデルへ反映)。電池劣化は内部抵抗 ×(1+劣化)"
+         ],
+         [
+          "ドローン特徴量",
+          "vibe_x, vibe_y, vibe_z, rpm_spread((最大−最小)/平均), temp_spread(最大−平均), throttle×100(前回送信からの窓平均)"
+         ],
+         [
+          "ローバー",
+          "モーター電流 = 走行電流、温度は熱抵抗 3×(1+2.5·冷却不良)K/W・熱容量 10J/K、車輪回転数 = |v|/(π×0.065)×60、振動 Z = √(路面(1.2+1.6v)² + 軸受(2.2·損傷·v²)²)"
+         ],
+         [
+          "ローバー特徴量",
+          "vibe_z, speed, motor_temp_rise, esc_current"
+         ],
+         [
+          "正解(評価用)",
+          "ドローン: プロペラ損傷 >0.15 または軸受 >0.3、ローバー: 車輪軸受 >0.3 または冷却不良 >0.5 を「故障中」とみなす"
+         ]
+        ],
+        "widths": [
+         "28mm",
+         ""
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "AWS 連携の処理",
+     "break": true,
+     "blocks": [
+      {
+       "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 900 355\" width=\"100%\" font-family=\"Yu Gothic UI, Meiryo, sans-serif\"><defs><marker id=\"ah\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0,0 L10,5 L0,10 z\" fill=\"#5b6b7b\"/></marker></defs><rect x=\"0\" y=\"0\" width=\"900\" height=\"355\" fill=\"#ffffff\"/><rect x=\"10\" y=\"30\" width=\"150\" height=\"74\" rx=\"6\" fill=\"#eef3fa\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"18\" y=\"48\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">機体(モノ)2 台</text><text x=\"18\" y=\"66\" font-size=\"11\" fill=\"#3e4c59\">autosim-drone-01</text><text x=\"18\" y=\"81\" font-size=\"11\" fill=\"#3e4c59\">autosim-rover-01</text><rect x=\"200\" y=\"30\" width=\"150\" height=\"74\" rx=\"6\" fill=\"#fbf1e6\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"208\" y=\"48\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">IoT Core</text><text x=\"208\" y=\"66\" font-size=\"11\" fill=\"#3e4c59\">MQTT QoS1</text><text x=\"208\" y=\"81\" font-size=\"11\" fill=\"#3e4c59\">5KB 単位で計量</text><rect x=\"390\" y=\"30\" width=\"150\" height=\"74\" rx=\"6\" fill=\"#fbf1e6\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"398\" y=\"48\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">ルール(IoT SQL)</text><text x=\"398\" y=\"66\" font-size=\"11\" fill=\"#3e4c59\">autosim_health</text><text x=\"398\" y=\"81\" font-size=\"11\" fill=\"#3e4c59\">SELECT … FROM</text><rect x=\"580\" y=\"30\" width=\"150\" height=\"74\" rx=\"6\" fill=\"#f3effa\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"588\" y=\"48\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">Data Firehose</text><text x=\"588\" y=\"66\" font-size=\"11\" fill=\"#3e4c59\">間隔 0〜900 秒</text><text x=\"588\" y=\"81\" font-size=\"11\" fill=\"#3e4c59\">サイズ 1〜128MiB</text><rect x=\"760\" y=\"30\" width=\"130\" height=\"74\" rx=\"6\" fill=\"#edf6f0\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"768\" y=\"48\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">S3</text><text x=\"768\" y=\"66\" font-size=\"11\" fill=\"#3e4c59\">autosim-datalake</text><text x=\"768\" y=\"81\" font-size=\"11\" fill=\"#3e4c59\">YYYY/MM/dd/HH/</text><line x1=\"160\" y1=\"60\" x2=\"198\" y2=\"60\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#ah)\"/><text x=\"165\" y=\"52\" font-size=\"10\" fill=\"#52606d\" text-anchor=\"start\">1Hz</text><line x1=\"350\" y1=\"67\" x2=\"388\" y2=\"67\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#ah)\"/><line x1=\"540\" y1=\"67\" x2=\"578\" y2=\"67\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#ah)\"/><line x1=\"730\" y1=\"67\" x2=\"758\" y2=\"67\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#ah)\"/><rect x=\"760\" y=\"150\" width=\"130\" height=\"74\" rx=\"6\" fill=\"#e8f4f4\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"768\" y=\"168\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">学習ジョブ</text><text x=\"768\" y=\"186\" font-size=\"11\" fill=\"#3e4c59\">組み込み RCF</text><text x=\"768\" y=\"201\" font-size=\"11\" fill=\"#3e4c59\">ml.c5.xlarge</text><line x1=\"825\" y1=\"104\" x2=\"825\" y2=\"148\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#ah)\"/><rect x=\"580\" y=\"150\" width=\"150\" height=\"74\" rx=\"6\" fill=\"#e8f4f4\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"588\" y=\"168\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">エンドポイント</text><text x=\"588\" y=\"186\" font-size=\"11\" fill=\"#3e4c59\">Creating→InService</text><text x=\"588\" y=\"201\" font-size=\"11\" fill=\"#3e4c59\">InvokeEndpoint</text><line x1=\"760\" y1=\"187\" x2=\"732\" y2=\"187\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#ah)\"/><rect x=\"390\" y=\"150\" width=\"150\" height=\"74\" rx=\"6\" fill=\"#fbf1e6\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"398\" y=\"168\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">Lambda</text><text x=\"398\" y=\"186\" font-size=\"11\" fill=\"#3e4c59\">スコア判定</text><text x=\"398\" y=\"201\" font-size=\"11\" fill=\"#3e4c59\">連続 N 回でアラート</text><line x1=\"580\" y1=\"187\" x2=\"542\" y2=\"187\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#ah)\"/><line x1=\"465\" y1=\"104\" x2=\"465\" y2=\"148\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#ah)\"/><text x=\"472\" y=\"130\" font-size=\"10\" fill=\"#52606d\" text-anchor=\"start\">クラウド推論時</text><rect x=\"200\" y=\"150\" width=\"150\" height=\"74\" rx=\"6\" fill=\"#fbeaea\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"208\" y=\"168\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">cmd トピック</text><text x=\"208\" y=\"186\" font-size=\"11\" fill=\"#3e4c59\">.../alert(指令)</text><text x=\"208\" y=\"201\" font-size=\"11\" fill=\"#3e4c59\">.../res(応答)</text><line x1=\"390\" y1=\"187\" x2=\"352\" y2=\"187\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#ah)\"/><line x1=\"200\" y1=\"187\" x2=\"162\" y2=\"90\" stroke=\"#b0413e\" stroke-width=\"1.6\" marker-end=\"url(#ah)\"/><text x=\"60\" y=\"140\" font-size=\"10.5\" fill=\"#b0413e\" text-anchor=\"start\">RTL / HOLD / NONE</text><rect x=\"10\" y=\"260\" width=\"340\" height=\"60\" rx=\"6\" fill=\"#fbf7e0\" stroke=\"#b8a37a\" stroke-width=\"1.2\"/><text x=\"18\" y=\"278\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">Greengrass V2(エッジ推論)</text><text x=\"18\" y=\"296\" font-size=\"11\" fill=\"#3e4c59\">機体上で推論(4ms)。圏外でも判断・即実行</text><line x1=\"85\" y1=\"258\" x2=\"85\" y2=\"106\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" stroke-dasharray=\"5,4\" marker-end=\"url(#ah)\"/><rect x=\"390\" y=\"260\" width=\"340\" height=\"60\" rx=\"6\" fill=\"#f4f6f8\" stroke=\"#6b7c8f\" stroke-width=\"1.2\"/><text x=\"398\" y=\"278\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">Device Shadow($aws/things/…/shadow)</text><text x=\"398\" y=\"296\" font-size=\"11\" fill=\"#3e4c59\">desired / reported・version は更新ごとに +1</text><text x=\"450\" y=\"345\" font-size=\"11\" fill=\"#1f2933\" text-anchor=\"middle\">実サービスには接続しない。所要時間・遅延は学習用の仮定値(本文 7 章)。</text></svg>",
+       "cap": "AWS 連携のデータの流れ(模擬)",
+       "desc": "機体が 1Hz でテレメトリを送り、IoT Core のルールが Firehose 経由で S3 に貯める。S3 のデータで学習したモデルをエンドポイントまたは Greengrass に配備し、スコアのしきい値超えが連続したら指令トピックで機体を帰還/停止させる。"
+      },
+      {
+       "table": {
+        "head": [
+         "段階",
+         "仕様"
+        ],
+        "rows": [
+         [
+          "接続",
+          "LinkUp に従い接続/切断。接続時に presence イベントを記録し、オフラインキューを 1 秒 100 件以内で再送。接続分を料金計算に加算"
+         ],
+         [
+          "送信",
+          "1Hz で 2 機分のペイロードを作成。トピック検証・128KB 検査。圏外ならキュー(300 件)。0.2% の確率で喪失し 1 秒後に再送(QoS1)。遅延 = max(5, 45 + N(0, 45×0.3)) ms"
+         ],
+         [
+          "IoT Core",
+          "受信件数を加算し、5KB 単位で課金件数を加算(Basic Ingest は対象外)"
+         ],
+         [
+          "ルール",
+          "IoT SQL を評価(Basic Ingest は FROM の照合をしない)。結果を Firehose へ(アクション 1)、クラウド推論かつエンドポイント InService なら Lambda へ(アクション 2)"
+         ],
+         [
+          "Firehose",
+          "バッファのサイズ ≥ 設定 MiB、または最初のレコードから間隔秒経過で S3 へ 1 オブジェクト配信"
+         ],
+         [
+          "学習データ",
+          "S3 のうち airborne=true かつ uptime_s ≥ 90 秒のレコードの features。最低件数(既定 120、シナリオ⑥は 200)"
+         ],
+         [
+          "学習ジョブ",
+          "Starting(6 秒)→ Downloading(3 秒)→ Training(6 + 件数/400 秒)→ Uploading(3 秒)→ Completed。Training 終了時に特徴量を標準化(σ 下限 0.001)して RCF(100 木・256 点/木)を学習"
+         ],
+         [
+          "エンドポイント",
+          "Creating(新規)/Updating(更新)→ 12 秒後 InService。シャドウ reported.model_version を更新"
+         ],
+         [
+          "エッジ配備",
+          "com.autosim.HealthInference 1.0.<モデル版>、8 秒後 COMPLETED。シャドウ reported.edge_component を更新"
+         ],
+         [
+          "推論",
+          "クラウド: Lambda(コールド 650ms・ウォーム 12ms)+InvokeEndpoint(18+|N(0,6)| ms)。エッジ: 4ms、圏外でも実行"
+         ],
+         [
+          "判定",
+          "超過 = 動作中 かつ スコア > しきい値。連続超過が設定回数に達し、未警報なら警報。action = 警告のみなら NONE、それ以外はドローン RTL・ローバー HOLD"
+         ],
+         [
+          "指令",
+          "エッジ: 即実行。クラウド: 遅延後に cmd トピックで配信(圏外なら届かない旨を警告)、シャドウ desired.health=inspect。実行後 reported.health=anomaly、応答トピックへ accepted"
+         ],
+         [
+          "評価",
+          "動作中の判定ごとに TP/FP/FN/TN を加算し、適合率・再現率・誤報率を表示"
+         ],
+         [
+          "料金概算",
+          "課金件数/10⁶×1.00 + (ルール起動+アクション)/10⁶×0.15 + 接続分/10⁶×0.08 USD(料金ページの他リージョンの例示単価)"
+         ]
+        ],
+        "widths": [
+         "24mm",
+         ""
+        ]
+       }
+      },
+      {
+       "h3": "Random Cut Forest"
+      },
+      {
+       "ul": [
+        "学習データの 2 割(50 件以上の場合。最低 10 件)を較正用に分け、残りからリザーバサンプリング(Algorithm R)で木数×点数を抽出。不足時は各木が重複なしで抜き出す。",
+        "木の構築: バウンディングボックスの各次元の幅に比例した確率で次元を選び、その範囲内で一様にカット。1 点になるまで繰り返す。",
+        "スコア: 各木で、根から順に「点を加えた箱が元の箱からはみ出す幅の割合」を切り離し確率とし、期待変位(切り離される節の点数の期待値)を求める。全木平均 s に対し log2(1+s)。",
+        "しきい値: 較正用データのスコアの平均 + 3σ。"
+       ]
+      },
+      {
+       "h3": "シナリオ⑥の自動進行(AwsAutoProgress がオンのとき)"
+      },
+      {
+       "p": "学習用レコードが最低件数に達したら学習ジョブを開始し、Completed でエンドポイントを作成する。ドローンのエンドポイントが InService になって 25 秒後にプロペラ M2 の損傷度 0.6、ローバーは 40 秒後に車輪軸受の損傷度 0.8 を注入する。"
+      }
+     ]
+    },
+    {
+     "title": "IoT SQL の対応範囲",
+     "blocks": [
+      {
+       "ul": [
+        "構文: SELECT 項目[, …] FROM 'トピックフィルター' [WHERE 条件](キーワードは大文字小文字を区別しない)",
+        "項目: *、ドット区切りの JSON パス、AS 別名(無ければパスの末尾、式は _1, _2 …)",
+        "式: 数値・文字列・true/false、+ − × ÷(0 除算は null)、比較 = <> != < > <= >=、AND/OR/NOT、括弧、単項マイナス",
+        "関数: topic()/topic(n)(1 始まり)、timestamp()、clientid()、abs()、round()。それ以外は「未対応の関数」",
+        "トピックフィルター: + は 1 階層、# は残り全部",
+        "既定 SQL: SELECT *, topic(4) AS thing_from_topic, timestamp() AS ingest_ts FROM 'dt/autosim/+/+/health'"
+       ]
+      }
+     ]
+    },
+    {
+     "title": "シナリオ定義",
+     "break": true,
+     "blocks": [
+      {
+       "p": "全シナリオ共通で管理棟(N70,E−65・12m)・倉庫(N−20,E75・9m)・鉄塔(N40,E40・半径 2.5m・45m)を既知障害物として置く。"
+      },
+      {
+       "table": {
+        "head": [
+         "ID / 名称",
+         "環境・初期配置",
+         "経路",
+         "自動操作"
+        ],
+        "rows": [
+         [
+          "drone-mission ① ドローン: 自動ミッション飛行",
+          "西風 3m/s。ドローン(−70,−70)、ローバー(−75,−80)",
+          "TAKEOFF 15m → WP(−70,40)20m → (10,70)25m 待機 3 秒 → (60,0)25m → (0,−50)15m → RTL",
+          "MISSION"
+         ],
+         [
+          "rover-avoid ② ラジコンカー: 未知障害物の回避走行",
+          "仮設フェンス A/B・コーン 6・資材置き場・作業車(未知)。ドローン(−70,−45)、ローバー(−80,−70)",
+          "ローバー WP (60,−70)→(60,20)→(−40,30)",
+          "AUTO"
+         ],
+         [
+          "coop-scout ③ 協調: ドローン先行偵察 → ローバー事前回避",
+          "風 200° から 2m/s。長い塀・倒木・水たまり・杭 5(未知)。協調オン",
+          "ドローン TAKEOFF 25m → (−45,−12)→(0,−12)→(40,−12)→(80,−12)待機 2 秒 → RTL、ローバー WP (80,−10)",
+          "MISSION、ローバーは Tick で発進"
+         ],
+         [
+          "failsafe ④ フェイルセーフ演習: 強風・ジオフェンス",
+          "西風 8m/s 突風あり、フェンス半径 90m・高度 60m、ドローン電池 45%",
+          "TAKEOFF 20m → (10,−40)→(10,10)→(60,40)(フェンス外)→ RTL",
+          "MISSION"
+         ],
+         [
+          "free ⑤ 自由演習(地図クリックで経路作成)",
+          "フェンス(0,0)・看板(−30,30)",
+          "なし(地図クリックで作成)",
+          "なし"
+         ],
+         [
+          "aws-ml ⑥ AWS 連携: センサー × 機械学習の予知保全",
+          "風 240° から 3m/s 突風あり。AWS 有効、Firehose 60 秒/5MiB、最低学習件数 200",
+          "ドローン TAKEOFF 20m → (−60,20)→(20,20)→(20,−40)→(−40,−40)→ DO_JUMP 項目 2 へ無限、ローバー 4 点の四角を巡回",
+          "MISSION+AUTO、Tick で自動進行"
+         ]
+        ],
+        "widths": [
+         "40mm",
+         "48mm",
+         "",
+         "24mm"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "非機能",
+   "sections": [
+    {
+     "title": "性能",
+     "blocks": [
+      {
+       "ul": [
+        "シミュレーションは 400Hz の固定刻み。×8 でも 1 回の Advance は最大 0.5 秒分(200 ステップ)に制限して UI の応答を保つ。",
+        "描画は GDI+ の単純図形のみで、表示中のタブだけを間引いて再描画する(7.1 節)。占有格子は Version が変わったときだけビットマップを作り直す。",
+        "MAVLink・MQTT の一覧は仮想モード(VirtualMode)の ListView で表示する。",
+        "テスト 74 件の実行時間は約 1 分(2026-10-25 の実行で確認)。性能目標値の定義はコードに無い。"
+       ]
+      }
+     ]
+    },
+    {
+     "title": "セキュリティ",
+     "blocks": [
+      {
+       "items": [
+        [
+         "認証・権限",
+         "なし(ローカルの学習用単一利用者アプリ)"
+        ],
+        [
+         "秘密情報",
+         "パスワード・接続文字列・API キー・証明書は扱わない。AWS の名前(モノ名・バケット名・エンドポイント名)は架空で、実アカウントに接続しない"
+        ],
+        [
+         "通信",
+         "ネットワーク通信を行わない。外部への出力は既定ブラウザでの URL 表示と PNG 保存のみ"
+        ],
+        [
+         "入力検証",
+         "4.13 節のとおり。SQL は独自の小さなパーサーで解釈し、DB へは送らない"
+        ],
+        [
+         "位置情報",
+         "演習場の緯度経度は架空の値"
+        ]
+       ],
+       "head": "観点"
+      }
+     ]
+    },
+    {
+     "title": "ログ・エラー処理",
+     "blocks": [
+      {
+       "ul": [
+        "イベントは SimEvent(時刻・機体・重要度・内容)としてメモリに記録し、イベントログに表示する。重要度は MAVLink の MAV_SEVERITY と同じ 8 段階。ファイルへのログ出力はない。",
+        "ドローン/ローバー名義のイベントは STATUSTEXT フレーム(UTF-8 50 バイトに切り詰め)としても生成する。",
+        "操作の前提を満たさない場合は例外にせず、ログ(Warning/Critical/Error)に理由を出す。",
+        "例外を握りつぶす箇所: アイコン取得、MAVLink フィールド解説、解説リンクを開く処理、JSON の整形表示(失敗時は元の文字列)。IoT SQL の評価例外は RuleError に保存し、そのメッセージはルール処理しない。",
+        "MAVLink の受信側検証(Parse)は CRC 不一致・未知 ID・長さ不足で null を返す。"
+       ]
+      }
+     ]
+    },
+    {
+     "title": "信頼性・再現性・可用性",
+     "blocks": [
+      {
+       "ul": [
+        "乱数はすべてシード固定(Simulation 既定 1、センサーごとに seed+n)の Noise(Box-Muller)を使い、同じ操作で同じ結果になる。ただし S3 キーとセッション ID には Guid を使うため、これらの文字列は毎回変わる。",
+        "常駐・サーバー機能はなく、可用性の要件は対象外。異常終了時に失われるデータもない(永続データが無い)。"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "設定",
+   "sections": [
+    {
+     "title": "設定ファイル",
+     "blocks": [
+      {
+       "note": "設定ファイル(appsettings.json・app.config・レジストリ等)・接続文字列はない。すべての設定値はソースコード中の既定値で、実行中は画面から一部を変更できる(変更は保存されない)。"
+      }
+     ]
+    },
+    {
+     "title": "シミュレーション・画面の定数",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "項目",
+         "値",
+         "定義箇所"
+        ],
+        "rows": [
+         [
+          "積分刻み",
+          "0.0025 秒(400Hz)",
+          "Simulation.Dt"
+         ],
+         [
+          "シード",
+          "1",
+          "Simulation(seed=1)"
+         ],
+         [
+          "座標原点",
+          "北緯 35.9000°・東経 139.9000°・海抜 20m(WGS84 長半径による平面近似)",
+          "Simulation.Geo"
+         ],
+         [
+          "演習場",
+          "中心から ±100m",
+          "World.HalfSize"
+         ],
+         [
+          "カメラ画角 / 協調遅延",
+          "70° / 0.3 秒",
+          "Simulation"
+         ],
+         [
+          "UI タイマー",
+          "33ms",
+          "MainForm._timer"
+         ],
+         [
+          "ウィンドウ",
+          "1600×980(最小 1200×760)",
+          "MainForm"
+         ],
+         [
+          "グラフ表示幅",
+          "60 秒",
+          "PlotView.WindowS"
+         ]
+        ],
+        "widths": [
+         "36mm",
+         "",
+         "40mm"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "機体の既定値",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "機体",
+         "項目",
+         "既定値"
+        ],
+        "rows": [
+         [
+          "ドローン",
+          "巡航速度 / 到達半径 / 離陸高度",
+          "5m/s / 2.0m / 10m"
+         ],
+         [
+          "ドローン",
+          "RTL 帰還高度 / 降下高度 / 着陸速度",
+          "30m(PX4 既定は 60m とコメント)/ 10m / 1.5・0.7m/s"
+         ],
+         [
+          "ドローン",
+          "電池しきい値 / RC 喪失時間",
+          "20% / 10% / 5% / 0.5 秒"
+         ],
+         [
+          "ドローン",
+          "推定ゲート / 破綻σ",
+          "5σ / 5m"
+         ],
+         [
+          "ローバー",
+          "巡航速度 / WP 半径 / 注視 Gain・Min・Max",
+          "3.0m/s / 1.5m / 0.6・1.5m・6m"
+         ],
+         [
+          "ローバー",
+          "最大横加速度 / 膨張半径",
+          "3.0m/s² / 0.9m"
+         ],
+         [
+          "ローバー",
+          "RC 喪失時間 / 低電圧 / 低電圧時間",
+          "1.5 秒 / 7.0V / 10 秒"
+         ],
+         [
+          "ローバー",
+          "破綻σ / GPS",
+          "4m / RTK"
+         ],
+         [
+          "ジオフェンス",
+          "有効 / 半径 / 最大高度",
+          "無効 / 100m / 120m(シナリオ④は有効・90m・60m)"
+         ]
+        ],
+        "widths": [
+         "22mm",
+         "60mm",
+         ""
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "AWS 模擬の既定値",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "項目",
+         "既定値"
+        ],
+        "rows": [
+         [
+          "リージョン(表示)",
+          "ap-northeast-1"
+         ],
+         [
+          "モノ名",
+          "autosim-drone-01 / autosim-rover-01(アプリ autosim・サイト field-a)"
+         ],
+         [
+          "ルール名 / 既定 SQL",
+          "autosim_health / 7.11 節"
+         ],
+         [
+          "Firehose",
+          "間隔 300 秒・サイズ 5MiB(シナリオ⑥は 60 秒)"
+         ],
+         [
+          "推論場所 / 異常時方針 / 連続回数",
+          "クラウド / 自動で帰還・停止 / 5"
+         ],
+         [
+          "送信周期 / LTE 遅延 / 喪失率",
+          "1Hz / 45ms / 0.2%"
+         ],
+         [
+          "最低学習件数 / 暖機除外",
+          "120 件(シナリオ⑥は 200)/ 90 秒"
+         ],
+         [
+          "RCF",
+          "num_trees 100・num_samples_per_tree 256・しきい値 平均+3σ"
+         ],
+         [
+          "インスタンス種別(表示)",
+          "ml.c5.xlarge"
+         ],
+         [
+          "Epoch",
+          "2026-10-07T01:00:00Z(ts とキーの日時の基準)"
+         ],
+         [
+          "料金単価",
+          "メッセージ 100 万件 1.00 USD・ルール/アクション 100 万件 0.15 USD・接続 100 万分 0.08 USD"
+         ]
+        ],
+        "widths": [
+         "50mm",
+         ""
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "ビルド・配置・運用",
+   "sections": [
+    {
+     "title": "ビルドと実行",
+     "blocks": [
+      {
+       "code": "dotnet build AutoSim.slnx                 # ソリューションのビルド\ndotnet run --project src/AutoSim.App      # ソースから起動(README)\ndotnet test tests/AutoSim.Tests           # テスト 74 件\ndist\\AutoSim.exe --scenario coop-scout    # 起動シナリオを指定\ndist\\AutoSim.exe --shots docs/screenshots # 主要画面 17 枚を撮影して終了\npython tools/make_icon.py                 # app.ico と docs/icon.png を再生成(Pillow、リポジトリ直下で実行)"
+      },
+      {
+       "note": "dist フォルダーを作る手順(dotnet publish の引数等)はリポジトリ内に記録が無く、確認できない。dist には AutoSim.exe・AutoSim.dll・AutoSim.Core.dll・各 .pdb・deps.json・runtimeconfig.json があり、フレームワーク依存の構成である。dist は .gitignore の対象。"
+      }
+     ]
+    },
+    {
+     "title": "配置・起動",
+     "blocks": [
+      {
+       "ul": [
+        "インストーラーは無い。フォルダーを配置し、起動.cmd または dist\\AutoSim.exe を実行する。",
+        "README にはデスクトップのショートカット「ラジコンカー×ドローン 自動制御シミュレーター」の記載があるが、ショートカットを作る処理はリポジトリに含まれない。",
+        "初回設定・DB 作成・アカウント登録は不要。"
+       ]
+      }
+     ]
+    },
+    {
+     "title": "運用・バックアップ",
+     "blocks": [
+      {
+       "p": "永続データが無いため、バックアップ対象はソースコードと docs のみである。定期処理・バッチ・ログの退避はない。"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "テスト",
+   "sections": [
+    {
+     "title": "テストの種類と件数",
+     "blocks": [
+      {
+       "p": "テストは xUnit による Core の単体テストと、シミュレーション全体を進める結合テストからなる。件数はソースコードの [Fact]・[Theory]・[InlineData] から数えた(テストメソッド 70・実行ケース 74)。画面(AutoSim.App)の自動テストは無い。"
+      },
+      {
+       "table": {
+        "head": [
+         "ファイル",
+         "Fact",
+         "Theory",
+         "ケース",
+         "主な検証内容"
+        ],
+        "rows": [
+         [
+          "AwsTests.cs",
+          "22",
+          "1(InlineData 5)",
+          "27",
+          "トピック検証・フィルター照合・IoT SQL・RCF のハイパーパラメーターと外れ値・リザーバサンプリング・振動/温度モデル・誤報と検知・学習ジョブの状態遷移・InvokeEndpoint 形式・Firehose と S3 キー・シャドウ・課金・学習データ不足・Basic Ingest・オフラインキュー・エッジ/クラウド推論・警告のみの方針"
+         ],
+         [
+          "ControlTests.cs",
+          "13",
+          "0",
+          "13",
+          "PID・ミキサーの符号と飽和・ホバリング・離陸と高度保持・風の中の位置保持・ミッション完遂・推定器のゲート・不確かさの増大・電池・GeoRef・座標回転"
+         ],
+         [
+          "FailsafeTests.cs",
+          "11",
+          "0",
+          "11",
+          "RC 喪失・電池 10/5%・ジオフェンス・GPS 喪失・マルチパス棄却・アーム前チェック・モーター故障・ローバーの RC/LiDAR/低電圧・全シナリオの再現性"
+         ],
+         [
+          "MavlinkTests.cs",
+          "13",
+          "0",
+          "13",
+          "CRC-16/MCRF4XX のチェック値・pymavlink とのバイト一致(HEARTBEAT・ATTITUDE・SERVO_OUTPUT_RAW・STATUSTEXT・VIBRATION・ESC_TELEMETRY_1_TO_4)・CRC_EXTRA・往復・CRC 棄却・切り詰め・OBSTACLE_DISTANCE・全フレーム解析"
+         ],
+         [
+          "RoverTests.cs",
+          "10",
+          "0",
+          "10",
+          "旋回半径 L/tanδ・摩擦限界・PWM・A*(回り込み・到達不能)・LiDAR 測距・Pure Pursuit(収束・曲率式)・未知障害物シナリオの完走・協調による再計画"
+         ],
+         [
+          "合計",
+          "69",
+          "1",
+          "74",
+          ""
+         ]
+        ],
+        "widths": [
+         "30mm",
+         "12mm",
+         "24mm",
+         "13mm",
+         ""
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "実行方法と結果",
+     "blocks": [
+      {
+       "code": "dotnet test tests/AutoSim.Tests"
+      },
+      {
+       "p": "本書作成時(2026-10-25)に実行し、合格 74・失敗 0・スキップ 0(所要約 1 分)を確認した。テストメソッドの一覧は付録 C に示す。"
+      },
+      {
+       "p": "MAVLink の期待バイト列は pymavlink 2.4.50 で生成した値をテストコードに埋め込んでいる(README・テスト名による)。テスト実行時に Python は不要である。"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "制約事項・既知の課題",
+   "sections": [
+    {
+     "title": "制約事項(仕様上の簡略化)",
+     "blocks": [
+      {
+       "ul": [
+        "AWS 連携は実サービスに接続せず、通信遅延・学習やエンドポイント作成の所要時間は短縮した仮定値である。料金は IoT Core のみ、他リージョンの例示単価で計算する。",
+        "故障が振動・温度へ与える影響の大きさは仮定のモデルである。RCF のスコアの絶対値は SageMaker の出力とは一致しない(しきい値との相対で比較)。",
+        "姿勢は推定せず真値+微小雑音を使う。推定器は軸独立の線形カルマンフィルタ。推力はスロットルに比例。ローバーはキネマティック自転車モデル。",
+        "カメラは範囲内の障害物を必ず検出する。ドローンは障害物回避をしない。通信は届くか届かないかの 2 値。",
+        "ゲインは本機体向けの物理単位で、PX4・ArduPilot のパラメーター値とは単位が異なる。",
+        "状態の保存・読込はできない。シナリオ変更・リセット・「パラメーターを既定値に戻す」で、それまでの経過・変更はすべて失われる。"
+       ]
+      }
+     ]
+    },
+    {
+     "title": "既知の課題(コードから確認した点)",
+     "blocks": [
+      {
+       "items": [
+        [
+         "引数の説明",
+         "Program.cs のコメントの --scenario の ID 一覧に aws-ml が無い(指定自体は可能)。"
+        ],
+        [
+         "既定値に戻す",
+         "「パラメーターを既定値に戻す」はゲインだけでなくシナリオ全体を読み込み直すため、時刻・機体位置もリセットされる。"
+        ],
+        [
+         "未使用の項目",
+         "Battery.DrainMultiplier と DroneHealth.Reset / RoverHealth.Reset はどこからも使われていない。Geofence の最大高度は画面から変更できない(シナリオ④で 60m に設定)。記録系列 drone.mtemp_max / drone.rpm_spread はグラフに表示されない。"
+        ],
+        [
+         "csproj.user",
+         "src\\AutoSim.App\\AutoSim.App.csproj.user が存在しない Form1.cs を参照している(ビルドへの影響はない)。"
+        ],
+        [
+         "dist の作成手順",
+         "dist を作る手順がリポジトリに無い(10.1 節)。"
+        ],
+        [
+         "グラフの容量",
+         "時系列は 1600 点(80 秒)で、グラフの表示幅 60 秒より長いが、×8 などで長時間進めた場合も表示は直近 60 秒のみ。"
+        ],
+        [
+         "シャドウの画像",
+         "既存スクリーンショットにデバイスシャドウタブの画像が無い。"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "ソースファイル一覧",
+   "appendix": true,
+   "sections": [
+    {
+     "title": "ファイルごとの役割",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "ファイル(src 配下は src\\ を省略)",
+         "行数",
+         "役割"
+        ],
+        "rows": [
+         [
+          "AutoSim.Core\\Simulation.cs",
+          "353",
+          "Series(リングバッファ)・SharedDetection・Simulation(400Hz 実行・協調・テレメトリ・記録)"
+         ],
+         [
+          "AutoSim.Core\\Scenarios.cs",
+          "265",
+          "Scenario 定義と 6 シナリオ"
+         ],
+         [
+          "AutoSim.Core\\World.cs",
+          "129",
+          "Obstacle(距離・レイキャスト)・WindModel・Geofence・World"
+         ],
+         [
+          "AutoSim.Core\\Mission.cs",
+          "30",
+          "MavCmd・MissionItem・Severity・SimEvent"
+         ],
+         [
+          "AutoSim.Core\\DroneAutopilot.cs",
+          "417",
+          "ドローンのモード・ミッション・RTL・着陸・フェイルセーフ・custom_mode"
+         ],
+         [
+          "AutoSim.Core\\QuadController.cs",
+          "171",
+          "4 段カスケード制御とミキサー"
+         ],
+         [
+          "AutoSim.Core\\Quadcopter.cs",
+          "144",
+          "QuadParams・QuadXLayout・機体の運動方程式"
+         ],
+         [
+          "AutoSim.Core\\Pid.cs",
+          "41",
+          "PID(アンチワインドアップ・D フィルタ)"
+         ],
+         [
+          "AutoSim.Core\\RoverAutopilot.cs",
+          "334",
+          "ローバーのモード・Pure Pursuit・速度計画・LiDAR 処理・フェイルセーフ"
+         ],
+         [
+          "AutoSim.Core\\Rover.cs",
+          "92",
+          "RoverParams・自転車モデル・PWM・衝突"
+         ],
+         [
+          "AutoSim.Core\\GridPlanner.cs",
+          "181",
+          "MapSource・OccupancyGrid(膨張・A*・平滑化・経路閉塞判定)"
+         ],
+         [
+          "AutoSim.Core\\Estimator.cs",
+          "119",
+          "AxisKalman・EstimatorHealth・NavEstimator"
+         ],
+         [
+          "AutoSim.Core\\Sensors.cs",
+          "126",
+          "GpsSensor・BaroSensor・ImuSensor・Lidar2D"
+         ],
+         [
+          "AutoSim.Core\\Battery.cs",
+          "50",
+          "LiPo 電池モデル"
+         ],
+         [
+          "AutoSim.Core\\MathUtil.cs",
+          "100",
+          "Vec3・MathUtil(回転・一次遅れ)・Noise・GeoRef"
+         ],
+         [
+          "AutoSim.Core\\Mavlink.cs",
+          "220",
+          "MAVLink 2 のメッセージ定義・組立・解析・CRC・送信器"
+         ],
+         [
+          "AutoSim.Core\\Health.cs",
+          "192",
+          "DroneHealth・RoverHealth(状態監視センサー・故障モデル・特徴量)"
+         ],
+         [
+          "AutoSim.Core\\RandomCutForest.cs",
+          "149",
+          "Random Cut Forest"
+         ],
+         [
+          "AutoSim.Core\\IotSql.cs",
+          "277",
+          "MqttTopic(検証・照合)・IotSqlRule(字句/構文解析・評価)"
+         ],
+         [
+          "AutoSim.Core\\AwsCloud.cs",
+          "656",
+          "AWS 模擬(IoT Core・ルール・Firehose・S3・学習・エンドポイント・Greengrass・Lambda・指令・シャドウ・料金)"
+         ],
+         [
+          "AutoSim.App\\Program.cs",
+          "23",
+          "エントリポイント・引数解析"
+         ],
+         [
+          "AutoSim.App\\MainForm.cs",
+          "632",
+          "メイン画面・操作/MAVLink/解説タブ・シミュレーション駆動・自動撮影"
+         ],
+         [
+          "AutoSim.App\\MapView.cs",
+          "413",
+          "地図の描画とマウス操作"
+         ],
+         [
+          "AutoSim.App\\InstrumentPanel.cs",
+          "217",
+          "計器タブ"
+         ],
+         [
+          "AutoSim.App\\PlotView.cs",
+          "115",
+          "時系列グラフとグループ定義"
+         ],
+         [
+          "AutoSim.App\\BlockDiagramView.cs",
+          "121",
+          "制御ブロック図"
+         ],
+         [
+          "AutoSim.App\\AwsPanel.cs",
+          "314",
+          "AWS連携タブ(設定・故障注入・内側タブ 6 枚)"
+         ],
+         [
+          "AutoSim.App\\AwsDiagramView.cs",
+          "109",
+          "AWS 構成図"
+         ],
+         [
+          "AutoSim.App\\SensorPanel.cs",
+          "81",
+          "状態監視センサーの表示"
+         ],
+         [
+          "AutoSim.App\\GuideContent.cs",
+          "545",
+          "解説 27 項目の本文"
+         ],
+         [
+          "AutoSim.App\\app.ico / *.csproj(.user)",
+          "―",
+          "アイコン・プロジェクト定義"
+         ],
+         [
+          "tests\\AutoSim.Tests\\*.cs",
+          "968",
+          "テスト 5 ファイル(11 章)"
+         ],
+         [
+          "tools\\make_icon.py",
+          "24",
+          "アイコン生成"
+         ]
+        ],
+        "widths": [
+         "62mm",
+         "12mm",
+         ""
+        ]
+       }
+      },
+      {
+       "p": "行数は 2026-10-25 時点の wc -l の値。ソース・テスト・ツール・プロジェクト定義の合計は 7,678 行。"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "自動撮影(--shots)の出力一覧",
+   "appendix": true,
+   "sections": [
+    {
+     "title": "ファイルと撮影条件",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "ファイル名",
+         "シナリオ",
+         "経過",
+         "タブ・条件"
+        ],
+        "rows": [
+         [
+          "01_ドローン_ミッション飛行_操作.png",
+          "①",
+          "48 秒",
+          "操作"
+         ],
+         [
+          "02_ドローン_計器.png",
+          "①",
+          "48 秒",
+          "計器"
+         ],
+         [
+          "03_ドローン_カスケード制御グラフ.png",
+          "①",
+          "70 秒",
+          "グラフ(グループ 1)"
+         ],
+         [
+          "04_制御ブロック図.png",
+          "①",
+          "70 秒",
+          "制御ブロック図"
+         ],
+         [
+          "05_ローバー_LiDAR回避_計器.png",
+          "②",
+          "24 秒",
+          "計器(ローバー追従)"
+         ],
+         [
+          "06_ローバー_PurePursuitグラフ.png",
+          "②",
+          "70 秒",
+          "グラフ(グループ 2)"
+         ],
+         [
+          "07_協調_ドローン先行偵察.png",
+          "③",
+          "34 秒",
+          "制御ブロック図"
+         ],
+         [
+          "08_MAVLink_フレーム解析.png",
+          "③",
+          "60 秒",
+          "MAVLink(3 行目を選択)"
+         ],
+         [
+          "09_フェイルセーフ_ジオフェンス.png",
+          "④",
+          "40 秒",
+          "操作"
+         ],
+         [
+          "10_GPS喪失_推定破綻.png",
+          "④",
+          "64 秒",
+          "グラフ(グループ 3)。フェンス無効、32 秒でドローン GPS 喪失"
+         ],
+         [
+          "11_解説_PurePursuit.png",
+          "①(読込直後)",
+          "0 秒",
+          "解説(Pure Pursuit)"
+         ],
+         [
+          "12_AWS_構成図_データ収集中.png",
+          "⑥",
+          "200 秒",
+          "AWS連携 › 構成図"
+         ],
+         [
+          "13_AWS_構成図_異常検知.png",
+          "⑥",
+          "375 秒",
+          "AWS連携 › 構成図"
+         ],
+         [
+          "14_AWS_センサーと異常スコア.png",
+          "⑥",
+          "375 秒",
+          "AWS連携 › センサー"
+         ],
+         [
+          "15_AWS_MQTTログ.png",
+          "⑥",
+          "363 秒",
+          "AWS連携 › MQTT ログ(ドローンのみ・4 行目選択)"
+         ],
+         [
+          "16_AWS_学習と推論.png",
+          "⑥",
+          "375 秒",
+          "AWS連携 › 学習・推論"
+         ],
+         [
+          "17_AWS_ルールとS3.png",
+          "⑥",
+          "375 秒",
+          "AWS連携 › ルール・S3"
+         ]
+        ],
+        "widths": [
+         "70mm",
+         "22mm",
+         "16mm",
+         ""
+        ]
+       }
+      },
+      {
+       "p": "各撮影はシナリオを読み込み直して開始要求を出し、0.05 秒刻みで指定秒数だけ進めてから撮る。"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "テストメソッド一覧",
+   "appendix": true,
+   "sections": [
+    {
+     "title": "クラスごとのテスト",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "クラス",
+         "テストメソッド"
+        ],
+        "rows": [
+         [
+          "AwsTests",
+          "トピック検証_AWS_IoT_Core_のクォータどおり / トピックフィルター照合(5 ケース)/ IoT_SQL_既定のルール_SELECT_星と関数 / IoT_SQL_WHERE_と_AS_とネストしたパス / IoT_SQL_構文エラーは例外_BasicIngest_は_FROM_を照合しない / ハイパーパラメーターは_SageMaker_の有効範囲で検証 / 外れ値はしきい値を超え_正常な新データはほとんど超えない / リザーバサンプリングは偏りなく_k_点を選ぶ / 正常機の振動は_ArduPilot_の目安_30_未満 / プロペラ損傷で振動増大_推力低下を回転数で補う / 軸受劣化で温度が上がる / 故障を入れる前は誤報なし_入れた後に検知して帰還と停止 / 学習ジョブは公式の状態遷移をたどる / InvokeEndpoint_の入出力は_RCF_の_JSON_形式 / Firehose_は間隔ごとに_S3_へ配信し_既定の命名規則 / シャドウは更新ごとに_version_が増え_モデル版を報告 / メッセージはすべてクォータ内で_課金は5KB単位 / 学習データ不足なら学習ジョブを開始できない / BasicIngest_はメッセージ料金の対象外でもルールは動く / 圏外の間はオフラインキューに貯め_再接続で毎秒100件以内に再送 / エッジ推論は圏外でも機体上で判断して帰還する / クラウド推論は圏外だと指令が届かない / 警告のみの方針では機体を動かさない"
+         ],
+         [
+          "ControlTests",
+          "Pid_積分はクランプされ飽和中は増えない / Pid_D項は目標のステップで跳ねない / Mixer_各軸のトルクで正しいモーターが強まる / Mixer_飽和時はヨーを削って姿勢を守る / 物理_ホバリング推力で浮いたまま静止する / ドローン_離陸して指定高度で保持する / ドローン_風があっても位置を保持し風上へ傾く / ドローン_ミッション全体を完了して着陸する / 推定器_外れ値はゲートで棄却される / 推定器_観測が無いと不確かさが時間とともに増える / Battery_開放電圧は単調で電流で電圧が下がる / GeoRef_往復で元に戻る / 回転_機体座標とNEDの往復"
+         ],
+         [
+          "FailsafeTests",
+          "RC喪失_0点5秒で_RETURN / RC喪失_地上では即ディスアーム / 電池_10パーセントで_RETURN_5パーセントで_LAND / ジオフェンス逸脱で_RETURN / GPS喪失_推定が破綻したら_LAND / GPS精度低下_マルチパスのジャンプはゲートで棄却される / アーム前チェック_GPS精度不足ではアームできない / モーター故障で墜落を検知してモーター停止 / ローバー_RC喪失でHOLD_LiDAR故障でHOLD / ローバー_低電圧が10秒続いたらRTL / 全シナリオが例外なく動き_同じシードなら同じ結果"
+         ],
+         [
+          "MavlinkTests",
+          "Crc16Mcrf4xx_標準チェック値 / Heartbeat_pymavlink_とバイト一致 / Attitude_末尾ゼロ切り詰めを含めて一致 / ServoOutputRaw_一致 / StatusText_一致 / Vibration_pymavlink_とバイト一致 / EscTelemetry1To4_ArduPilot方言_pymavlink_とバイト一致 / CrcExtra_pymavlink_の定義と一致 / 解析で元の値に戻る / 一バイト壊れると_CRC_で棄却 / 全ゼロでもペイロードは1バイト残す / ObstacleDistance_72本の配列を往復 / シミュレーションが出すフレームは全て解析できる"
+         ],
+         [
+          "RoverTests",
+          "自転車モデル_低速の定常旋回半径は_L_割る_tan_δ / 自転車モデル_高速急旋回は摩擦限界で頭打ち / Pwm_ArduPilot_既定範囲 / AStar_壁を回り込み_膨張域に入らない / AStar_完全に囲まれていれば失敗 / Lidar_円柱までの距離を測る / PurePursuit_向きがずれた状態から経路に乗り横ずれが収束する / PurePursuit_曲率は_2x_割る_Ld二乗 / ローバー_未知障害物を回避して全ウェイポイントに到達 / 協調_ドローン情報でLiDAR圏外から再計画しゴールする"
+         ]
+        ],
+        "widths": [
+         "28mm",
+         ""
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "解説項目・メッセージ一覧",
+   "appendix": true,
+   "sections": [
+    {
+     "title": "解説タブの項目(27 項目)",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "グループ",
+         "項目"
+        ],
+        "rows": [
+         [
+          "はじめに",
+          "このシミュレーターの全体像 / シミュレーターの簡略化(実機との違い)"
+         ],
+         [
+          "ドローン",
+          "マルチコプターが飛ぶ原理と Quad X 配置 / カスケード PID 制御(PX4 の構成)/ ミキサー(制御割当)と飽和 / 状態推定(カルマンフィルタ)/ フライトモード(PX4 / ArduPilot の対応)/ フェイルセーフ / GNSS(GPS)と RTK"
+         ],
+         [
+          "ラジコンカー",
+          "車の運動モデル(自転車モデル)/ Pure Pursuit(純追跡)/ 占有格子地図と A* 経路計画 / LiDAR と緊急停止 / PWM・ESC・サーボ"
+         ],
+         [
+          "通信",
+          "MAVLink 2 の仕組み"
+         ],
+         [
+          "協調",
+          "ドローン×ローバーの協調"
+         ],
+         [
+          "法規制",
+          "日本の法規制(航空法・電波法・道路交通法)"
+         ],
+         [
+          "AWS連携",
+          "AWS 連携の全体像(シナリオ⑥)/ 状態監視センサーと特徴量 / AWS IoT Core と MQTT / ルールエンジン・Firehose・S3 / SageMaker の Random Cut Forest / クラウド推論とエッジ推論 / 誤報・見逃し・再学習 / 使わなかったサービス(提供終了の確認)/ 料金の考え方"
+         ],
+         [
+          "出典",
+          "出典一覧(確認日 2026-10-06 / AWS は 2026-10-07)"
+         ]
+        ],
+        "widths": [
+         "24mm",
+         ""
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "主なイベントメッセージ",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "重要度",
+         "機体",
+         "メッセージ",
+         "発生条件"
+        ],
+        "rows": [
+         [
+          "Critical",
+          "ドローン",
+          "Preflight Fail: <理由>",
+          "アーム前チェック不合格"
+         ],
+         [
+          "Info",
+          "ドローン",
+          "Armed(モーター起動)/ モード <MODE>: <内容> / 離陸完了 / ミッション項目 n: <項目>",
+          "操作・遷移"
+         ],
+         [
+          "Warning",
+          "ドローン",
+          "ミッションが空です / 飛行中はディスアームできません(墜落するため)",
+          "操作の前提不足"
+         ],
+         [
+          "Critical",
+          "ドローン",
+          "Failsafe: <理由> → RETURN",
+          "フェイルセーフ レベル 2"
+         ],
+         [
+          "Emergency",
+          "ドローン",
+          "Failsafe: <理由> → LAND / 墜落検知: <原因> → モーター停止",
+          "レベル 3・墜落"
+         ],
+         [
+          "Warning",
+          "ドローン",
+          "バッテリー低下 n%(BAT_LOW_THR)/ GPS 精度低下(EPH 増大・マルチパス)",
+          "警告"
+         ],
+         [
+          "Critical",
+          "ドローン",
+          "GPS 信号喪失: IMU のみで推測航法(位置の不確かさが増大)",
+          "GPS 喪失"
+         ],
+         [
+          "Notice",
+          "ドローン",
+          "上空カメラで「<名前>」を検出 → ローバーへ送信",
+          "協調"
+         ],
+         [
+          "Critical",
+          "ローバー",
+          "PreArm: 車体が破損しています / GPS 精度不足 / RC 信号なし",
+          "アーム不可"
+         ],
+         [
+          "Notice",
+          "ローバー",
+          "A* 経路計画(<理由>): n 点・展開 n セル(累計 n 回)",
+          "計画・再計画"
+         ],
+         [
+          "Error",
+          "ローバー",
+          "経路計画失敗(<理由>): 目標へ到達できる経路がありません → HOLD",
+          "到達不能"
+         ],
+         [
+          "Critical",
+          "ローバー",
+          "Failsafe: RC 信号喪失 → HOLD / バッテリー … → RTL / 近接センサー(LiDAR)異常 / 位置推定破綻",
+          "フェイルセーフ"
+         ],
+         [
+          "Emergency",
+          "ローバー",
+          "衝突検知: 障害物「<名前>」に n m/s で衝突 / 演習場の外に出た",
+          "衝突"
+         ],
+         [
+          "Notice",
+          "各機",
+          "[故障注入] …",
+          "故障注入の操作"
+         ],
+         [
+          "Info",
+          "システム",
+          "シナリオ「…」を読み込みました(Notice)/ パラメーター変更: key = 値 / ウェイポイントを消去しました",
+          "システム"
+         ],
+         [
+          "Notice/Info",
+          "AWS",
+          "SageMaker CreateTrainingJob / 学習完了 … しきい値 = … / CreateEndpoint・UpdateEndpoint / エンドポイント … が InService / Firehose → S3 配信(サイズ|時間条件)",
+          "AWS 模擬"
+         ],
+         [
+          "Critical",
+          "AWS/各機",
+          "異常検知(cloud|edge): スコア x > しきい値 y が n 回連続 → 指令 <action>",
+          "警報"
+         ],
+         [
+          "Warning",
+          "AWS",
+          "<モノ名> が圏外のため指令は届かない / 学習ジョブが実行中です / 学習に使えるレコードが不足 … / 学習済みモデルがありません / 機体がオフラインのため配備できません",
+          "前提不足・圏外"
+         ],
+         [
+          "Error",
+          "各機",
+          "トピック不正: <理由> / ペイロードが 128KB を超えたため送信不可",
+          "送信検査"
+         ],
+         [
+          "Notice",
+          "シナリオ",
+          "[自動進行] <モノ名>: 学習用データが n 件 → 学習ジョブを開始 / 学習完了 → エンドポイントを作成",
+          "シナリオ⑥"
+         ]
+        ],
+        "widths": [
+         "20mm",
+         "18mm",
+         "",
+         "30mm"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
